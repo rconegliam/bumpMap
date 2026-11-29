@@ -61,7 +61,7 @@ Scored segments have `potholes`,
 a segment or an obstacle on the way).
 Obstacle markers have `type`.
 Map penalties use the current Android pavement calibration from `roughness`
-(0.6 to 2.5), falling back to the stored `score` when roughness is absent.
+(0.75 to 2.5), falling back to the stored `score` when roughness is absent.
 The legacy `/v1/map` endpoints remain available with `BUMPMAP_MAP_READ_TOKEN`
 for authenticated pilot clients.
 
@@ -98,9 +98,19 @@ On the first upload it registers its installation UUID and a locally generated
 random credential. The API stores the credential digest and accepts retrying
 the same registration. Enrollment is anonymous and the API limits new
 registrations and the daily upload volume per installation.
-WorkManager uses an unmetered connection by default,
-resumes interrupted uploads and removes files after the archive and map uploads
-are confirmed. The archive includes the original GPS routes and sensor data.
+WorkManager uses an unmetered connection by default, resumes interrupted
+uploads and removes files after confirmation.
+
+Android 0.2.4 and later publish new drives in blocks to
+`POST /v1/observations?recording_name=bumpmap_summary_<trip-uuid>_<block>.ndjson`.
+The API checks ownership against the trip ID derived from the registered
+installation and trip name. Each block has distinct observation IDs, and an
+identical retry leaves the public map counts unchanged. The API accepts blocks
+with an installation credential even when the archive bucket is disabled.
+Segments use roughness for server-side scoring. Obstacles carry position, type
+and speed. The compact payload omits local timing and sensor readings.
+
+The archive flow still handles original GPS routes and sensor data from legacy recordings.
 
 The archive endpoint requires the installation bearer credential or legacy
 `BUMPMAP_API_TOKEN` and accepts
@@ -120,7 +130,7 @@ To reconstruct a file, read the matching `recording_file_parts.contents` bytes
 in `part_number` order and concatenate them. The archive has no HTTP download
 route. Its NDJSON files are separate from the shared road-observation endpoint.
 
-With a bucket configured, Android 0.2.2 and later publish sections and events
+With a bucket configured, Android 0.2.2 and later publish legacy sections and events
 to `POST /v1/observations?recording_name=…` before archiving the files with
 `storage=object` on each part upload. Both operations use the installation
 credential and verify that the recording ID belongs to it. Sections include

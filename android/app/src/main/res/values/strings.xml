@@ -29,11 +29,6 @@
     <string name="record_gps_accuracy">GPS accuracy: %1$s m</string>
     <string name="record_shake">Vertical shake: %1$s m/s²</string>
     <string name="record_samples">Sensor samples: %1$d</string>
-    <plurals name="record_marks">
-        <item quantity="one">%d mark</item>
-        <item quantity="other">%d marks</item>
-    </plurals>
-
     <string name="record_quality">Road quality: %1$s (%2$d/100)</string>
     <string name="record_quality_waiting">Road quality: drive above 12 km/h…</string>
     <string name="record_potholes">Potholes detected: %1$d</string>
@@ -43,18 +38,13 @@
     <string name="quality_poor">Poor</string>
     <string name="quality_bad">Very bad</string>
 
-    <string name="mark_section">Optional: mark what you drove over (helps calibrate detection)</string>
-    <string name="mark_bump">Speed bump</string>
-    <string name="mark_pothole">Pothole</string>
-    <string name="mark_rough">Rough pavement</string>
-
     <string name="uploads_title">Server upload</string>
     <plurals name="uploads_pending">
-        <item quantity="one">%1$d trip waiting for the server (%2$s)</item>
-        <item quantity="other">%1$d trips waiting for the server (%2$s)</item>
+        <item quantity="one">%1$d upload waiting for the server (%2$s)</item>
+        <item quantity="other">%1$d uploads waiting for the server (%2$s)</item>
     </plurals>
-    <string name="uploads_done">All trips are saved on the server.</string>
-    <string name="uploads_note">Each trip stays on this phone only until the server confirms it, then it is removed.</string>
+    <string name="uploads_done">No uploads pending.</string>
+    <string name="uploads_note">Measurements are queued every five minutes and when you stop recording. The phone removes each block after the server confirms it.</string>
     <string name="uploads_retry">Retry now</string>
 
     <string name="permission_denied">Location permission is required to record drives.</string>
@@ -70,14 +60,14 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_map_data">Map data © OpenStreetMap contributors. Base map by OpenFreeMap.</string>
     <string name="sync_title">Server sync</string>
-    <string name="sync_description">BumpMap automatically uploads finished drives to its server database and loads the shared map from all installations. Uploads include GPS routes, sensor readings, manual marks and automatic detections. Measured road sections, average speeds and detections appear on the shared map.</string>
+    <string name="sync_description">BumpMap automatically uploads measured road sections, average speeds and detected potholes and speed bumps during a drive.</string>
     <string name="sync_mobile_data">Upload over mobile data</string>
-    <string name="sync_mobile_data_description">Off: uploads wait for Wi-Fi or another unmetered network. Recordings use about 50 MB per hour.</string>
+    <string name="sync_mobile_data_description">When off, uploads wait for Wi-Fi or another unmetered network.</string>
     <string name="sync_waiting_wifi">Waiting for Wi-Fi to upload.</string>
     <string name="sync_waiting_network">Waiting for a connection to upload.</string>
     <string name="sync_running">Uploading to the server…</string>
-    <string name="sync_unauthorized">The server could not authorize this app installation. Your trips stay on this phone.</string>
+    <string name="sync_unauthorized">The server could not authorize this app installation. Pending uploads stay on this phone.</string>
     <string name="sync_archive_full">The server archive is full. Your trips stay on this phone until there is space.</string>
-    <string name="sync_rejected">The server refused some trips. They stay on this phone and will be sent again on the next retry.</string>
+    <string name="sync_rejected">The server refused some uploads. They stay on this phone for the next retry.</string>
     <string name="sync_retrying">Upload interrupted. It will retry automatically.</string>
 </resources>

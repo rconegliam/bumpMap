@@ -22,6 +22,101 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class ObservationApiTest {
     @Test
+    fun acceptsCompactTripBlocksWithoutAnArchiveAndKeepsRetriesIdempotent() {
+        val tripName = "bumpmap_summary_${UUID.randomUUID()}"
+        val installation = UUID.randomUUID()
+        val otherInstallation = UUID.randomUUID()
+        val token = "a".repeat(64)
+        val otherToken = "b".repeat(64)
+        val legacyToken = "synthetic-token-for-local-tests-only"
+        val recordingId = UUID.nameUUIDFromBytes("$installation/$tripName".encodeToByteArray())
+        val ids = List(3) { UUID.randomUUID().toString() }
+        val segment = """
+            {"type":"Feature","id":"${ids[0]}",
+            "geometry":{"type":"LineString","coordinates":[[0.3002,0.3],[0.3007,0.3]]},
+            "properties":{"kind":"segment","roughness":0.7,"speed_kmh":36.0,"recording_id":"$recordingId",
+            "potholes":1,"speed_bumps":0}}
+        """.trimIndent()
+        val event = """
+            {"type":"Feature","id":"${ids[2]}","geometry":{"type":"Point","coordinates":[0.3006,0.3]},
+            "properties":{"kind":"event","type":"pothole","speed_kmh":34.0,"recording_id":"$recordingId"}}
+        """.trimIndent()
+        val bbox = "0.299,0.299,0.302,0.302"
+        val roadId = "test-summary-${UUID.randomUUID()}"
+        databasePool(System.getenv()).use { pool ->
+            migrate(pool)
+            pool.connection.use { connection ->
+                connection.prepareStatement(
+                    """
+                    INSERT INTO map_street_ways (id, name, geom)
+                    VALUES (?, 'Summary Way', ST_GeomFromText('LINESTRING(0.3 0.3, 0.301 0.3)', 4326))
+                    """.trimIndent(),
+                ).use {
+                    it.setString(1, roadId)
+                    it.executeUpdate()
+                }
+            }
+            try {
+                testApplication {
+                    application {
+                        bumpMapApi(
+                            ObservationStore(pool), RecordingStore(pool), legacyToken,
+                            installations = InstallationStore(pool),
+                        )
+                    }
+                    suspend fun register(id: UUID, credential: String) = client.post("/v1/installations") {
+                        bearerAuth(credential)
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"id":"$id"}""")
+                    }.status
+                    suspend fun submit(block: Int, credential: String, vararg features: String) =
+                        client.post("/v1/observations?recording_name=${tripName}_$block.ndjson") {
+                            bearerAuth(credential)
+                            contentType(ContentType.Application.Json)
+                            setBody("""{"type":"FeatureCollection","features":[${features.joinToString()}]}""")
+                        }.status
+
+                    assertEquals(HttpStatusCode.NoContent, register(installation, token))
+                    assertEquals(HttpStatusCode.NoContent, register(otherInstallation, otherToken))
+                    assertEquals(HttpStatusCode.Forbidden, submit(0, otherToken, segment))
+                    assertEquals(HttpStatusCode.Forbidden, submit(0, legacyToken, segment))
+                    assertEquals(HttpStatusCode.OK, submit(0, token, segment))
+                    assertEquals(HttpStatusCode.OK, submit(0, token, segment))
+                    assertEquals(HttpStatusCode.Conflict, submit(0, token, segment.replace("36.0", "35.0")))
+                    val secondSegment = segment.replace(ids[0], ids[1]).replace("36.0", "44.0")
+                    assertEquals(HttpStatusCode.OK, submit(1, token, secondSegment, event))
+                    val response = client.get("/v1/public/map/observations?bbox=$bbox")
+                    val map = Json.decodeFromString<MapObservationPage>(response.bodyAsText())
+                    val road = map.features.single { it.properties.kind == "segment" }.properties
+                    assertEquals(1, road.passages)
+                    assertEquals(40.0, road.speedKmh)
+                    assertEquals(1, road.potholes)
+                    assertEquals("pothole", map.features.single { it.properties.kind == "event" }.properties.eventType)
+                }
+            } finally {
+                pool.connection.use { connection ->
+                    for (id in ids) {
+                        connection.prepareStatement("DELETE FROM road_observations WHERE id = ?").use {
+                            it.setObject(1, UUID.fromString(id))
+                            it.executeUpdate()
+                        }
+                    }
+                    for (id in listOf(installation, otherInstallation)) {
+                        connection.prepareStatement("DELETE FROM app_installations WHERE id = ?").use {
+                            it.setObject(1, id)
+                            it.executeUpdate()
+                        }
+                    }
+                    connection.prepareStatement("DELETE FROM map_street_ways WHERE id = ?").use {
+                        it.setString(1, roadId)
+                        it.executeUpdate()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun acceptsAndServesGeoJsonMediaType() {
         val token = "synthetic-token-for-local-tests-only"
         val id = UUID.randomUUID().toString()

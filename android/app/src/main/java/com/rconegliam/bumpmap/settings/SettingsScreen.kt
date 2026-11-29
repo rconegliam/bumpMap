@@ -105,7 +105,7 @@ private fun RecordingSyncSettings() {
         modifier = Modifier.padding(top = 8.dp),
     )
     sync.message?.let { Text(stringResource(it), modifier = Modifier.padding(top = 8.dp)) }
-    if (sync.pending.trips > 0 && !sync.running) {
+    if (sync.pending.groups > 0 && !sync.running) {
         FilledTonalButton(
             onClick = { RecordingSync.enqueue(context, ExistingWorkPolicy.REPLACE) },
             modifier = Modifier.padding(top = 8.dp),

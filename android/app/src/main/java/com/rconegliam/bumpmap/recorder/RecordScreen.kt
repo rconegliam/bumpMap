@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -108,9 +107,6 @@ fun RecordScreen(modifier: Modifier = Modifier) {
                 Text(stringResource(R.string.permission_denied), color = MaterialTheme.colorScheme.error)
             }
         }
-        if (status.isRecording) {
-            item { MarkButtons(onMark = { RecorderService.mark(context, it) }) }
-        }
         item {
             UploadCard(sync, onRetry = { RecordingSync.enqueue(context, ExistingWorkPolicy.REPLACE) })
         }
@@ -124,20 +120,20 @@ private fun UploadCard(sync: SyncUiState, onRetry: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.uploads_title), style = MaterialTheme.typography.titleMedium)
             Text(
-                if (sync.pending.trips == 0) {
+                if (sync.pending.groups == 0) {
                     stringResource(R.string.uploads_done)
                 } else {
                     pluralStringResource(
                         R.plurals.uploads_pending,
-                        sync.pending.trips,
-                        sync.pending.trips,
+                        sync.pending.groups,
+                        sync.pending.groups,
                         Formatter.formatShortFileSize(context, sync.pending.bytes),
                     )
                 },
             )
             sync.message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
             Text(stringResource(R.string.uploads_note), style = MaterialTheme.typography.bodySmall)
-            if (sync.pending.trips > 0 && !sync.running) {
+            if (sync.pending.groups > 0 && !sync.running) {
                 FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.uploads_retry)) }
             }
         }
@@ -189,25 +185,6 @@ private fun StatusCard(status: RecorderStatus) {
                 Text(stringResource(R.string.record_bumps, status.speedBumps))
                 Text(stringResource(R.string.record_shake, String.format(locale, "%.2f", status.shakeRms)))
                 Text(stringResource(R.string.record_samples, status.sensorSamples))
-                Text(pluralStringResource(R.plurals.record_marks, status.marks, status.marks))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MarkButtons(onMark: (MarkType) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.mark_section), style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf(
-                MarkType.SPEED_BUMP to R.string.mark_bump,
-                MarkType.POTHOLE to R.string.mark_pothole,
-                MarkType.ROUGH to R.string.mark_rough,
-            ).forEach { (type, label) ->
-                FilledTonalButton(onClick = { onMark(type) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(label), maxLines = 2)
-                }
             }
         }
     }

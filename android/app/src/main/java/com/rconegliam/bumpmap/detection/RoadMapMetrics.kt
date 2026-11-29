@@ -106,14 +106,18 @@ internal fun archiveRecordingId(installationId: String, baseName: String): UUID 
     UUID.nameUUIDFromBytes("$installationId/$baseName".encodeToByteArray())
 
 /** Rate each measured stretch using nearby detections from the same pass. */
-internal fun mapFeatures(lines: Sequence<String>, recordingId: UUID): List<Feature> {
+internal fun mapFeatures(
+    lines: Sequence<String>,
+    recordingId: UUID,
+    sourceId: UUID = recordingId,
+): List<Feature> {
     val features = lines.mapIndexedNotNull { index, line ->
         val feature = runCatching { Feature.fromJson(line) }.getOrNull() ?: return@mapIndexedNotNull null
         val geometry = feature.geometry()
         val properties = feature.properties()
         if (geometry == null || properties == null) return@mapIndexedNotNull null
         if (geometry !is LineString && geometry !is Point) return@mapIndexedNotNull null
-        val id = UUID.nameUUIDFromBytes("$recordingId/map/$index".encodeToByteArray())
+        val id = UUID.nameUUIDFromBytes("$sourceId/map/$index".encodeToByteArray())
         val observation = Feature.fromGeometry(geometry, properties, id.toString())
         observation.addStringProperty("recording_id", recordingId.toString())
         IndexedValue(index, observation)

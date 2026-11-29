@@ -14,9 +14,9 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.rconegliam.bumpmap.R
 import com.rconegliam.bumpmap.recorder.PendingUploads
-import com.rconegliam.bumpmap.recorder.RecorderState
 import com.rconegliam.bumpmap.recorder.RecordingStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 
 internal data class SyncUiState(
@@ -29,12 +29,15 @@ internal data class SyncUiState(
 internal fun rememberSyncState(): SyncUiState {
     val context = LocalContext.current.applicationContext
     val work by remember(context) {
-        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(RecordingSync.WORK_NAME)
+        val manager = WorkManager.getInstance(context)
+        combine(
+            manager.getWorkInfosForUniqueWorkFlow(RecordingSync.WORK_NAME),
+            manager.getWorkInfosForUniqueWorkFlow(RecordingSync.SUMMARY_WORK_NAME),
+        ) { legacy, summaries -> legacy + summaries }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val pendingVersion by RecordingSync.pendingVersion.collectAsStateWithLifecycle()
-    val recorder by RecorderState.status.collectAsStateWithLifecycle()
     var pending by remember { mutableStateOf(PendingUploads()) }
-    LaunchedEffect(pendingVersion, recorder.finishedCount, recorder.isRecording, work) {
+    LaunchedEffect(pendingVersion, work) {
         pending = withContext(Dispatchers.IO) { RecordingStore.pending(context) }
     }
     val running = work.any { it.state == WorkInfo.State.RUNNING }
@@ -44,7 +47,7 @@ internal fun rememberSyncState(): SyncUiState {
 @StringRes
 private fun syncMessage(context: Context, pending: PendingUploads, work: List<WorkInfo>): Int? {
     if (work.any { it.state == WorkInfo.State.RUNNING }) return R.string.sync_running
-    if (pending.trips == 0) return null
+    if (pending.groups == 0) return null
     val waitingForConnection = if (RecordingSync.usesMobileData(context)) {
         R.string.sync_waiting_network
     } else {

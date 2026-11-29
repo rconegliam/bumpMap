@@ -1,7 +1,9 @@
 package com.rconegliam.bumpmap.sync
 
 import com.rconegliam.bumpmap.detection.archiveRecordingId
+import com.rconegliam.bumpmap.detection.isRecordingSummary
 import com.rconegliam.bumpmap.detection.mapFeatures
+import com.rconegliam.bumpmap.detection.summaryTripName
 import org.maplibre.geojson.Feature
 import java.io.File
 import java.io.IOException
@@ -36,8 +38,7 @@ internal enum class ArchiveOutcome { SUCCESS, RETRY, UNAUTHORIZED, ARCHIVE_FULL,
 internal fun archivedKey(id: UUID) = "$id/archived"
 
 /**
- * Sends finished recordings to the server and deletes the local copy of each recording only after
- * the server acknowledged every expected file byte-for-byte and its map observations.
+ * Publishes map observations and archives legacy recordings. Files remain staged until confirmed.
  */
 internal class RecordingArchiver(
     private val api: ArchiveApi,
@@ -51,7 +52,6 @@ internal class RecordingArchiver(
         val grouped = files
             .filter { it.exists() && (it.extension == "csv" || it.extension == "ndjson") }
             .groupBy { it.nameWithoutExtension }
-            .toSortedMap()
         if (grouped.isEmpty()) return ArchiveOutcome.SUCCESS
         if (isCancelled()) return ArchiveOutcome.RETRY
         val registrationStatus = try {
@@ -66,9 +66,20 @@ internal class RecordingArchiver(
             HTTP_CANCELLED, HTTP_TOO_MANY_REQUESTS, in 500..599 -> return ArchiveOutcome.RETRY
             else -> return ArchiveOutcome.REJECTED
         }
+        val summaries = grouped.filterValues { it.singleOrNull()?.isRecordingSummary() == true }
+        val summaryOutcome = process(summaries) { _, recordingFiles ->
+            val file = recordingFiles.single()
+            val id = archiveRecordingId(installationId, file.summaryTripName())
+            val status = publishDetections(id, file, file.name)
+            if (status == HttpURLConnection.HTTP_NO_CONTENT) deleteConfirmed(file)
+            status
+        }
+        val legacy = grouped.filterKeys { it !in summaries }
+        if (legacy.isEmpty() || summaryOutcome != ArchiveOutcome.SUCCESS) return summaryOutcome
+
         val publicationFailures = mutableMapOf<String, Int>()
         if (useObjectStorage) {
-            val outcome = process(grouped) { baseName, recordingFiles ->
+            val outcome = process(legacy) { baseName, recordingFiles ->
                 val file = recordingFiles.firstOrNull { it.extension == "ndjson" && it.exists() }
                 val status = if (file == null) HttpURLConnection.HTTP_NO_CONTENT
                 else publishDetections(archiveRecordingId(installationId, baseName), file, file.name)
@@ -77,7 +88,7 @@ internal class RecordingArchiver(
             }
             if (outcome == ArchiveOutcome.RETRY || outcome == ArchiveOutcome.UNAUTHORIZED) return outcome
         }
-        return process(grouped) { baseName, recordingFiles ->
+        return process(legacy) { baseName, recordingFiles ->
             publicationFailures[baseName] ?: archive(baseName, recordingFiles.sortedBy { it.extension })
         }
     }
@@ -123,11 +134,13 @@ internal class RecordingArchiver(
             }
         }
         if (!checkpoints.putBoolean(archivedKey(id), true)) throw IOException("Archive checkpoint")
-        for (file in existing) {
-            if (!file.delete() && file.exists()) throw IOException("Delete archived ${file.name}")
-        }
+        existing.forEach(::deleteConfirmed)
         checkpoints.remove(listOf("$id/csv", "$id/ndjson", "$id/map-v1", "$id/object-csv", "$id/object-ndjson"))
         return HttpURLConnection.HTTP_NO_CONTENT
+    }
+
+    private fun deleteConfirmed(file: File) {
+        if (!file.delete() && file.exists()) throw IOException("Delete confirmed ${file.name}")
     }
 
     /** Uploads missing parts, or re-sends the last part to confirm a file uploaded by an earlier run. */
@@ -161,11 +174,22 @@ internal class RecordingArchiver(
      * the server before the local file goes away. Repeating identical observations is idempotent.
      */
     private fun publishDetections(id: UUID, file: File, recordingName: String?): Int {
-        val features = file.useLines { mapFeatures(it, id) }
+        val summary = file.isRecordingSummary()
+        val sourceId = if (summary) archiveRecordingId(installationId, file.nameWithoutExtension) else id
+        val features = file.useLines { mapFeatures(it, id, sourceId) }
+        if (summary) {
+            for (feature in features) {
+                // The server scores pavement from roughness. Event markers use position, type and speed.
+                feature.removeProperty("quality")
+                feature.removeProperty("score")
+                feature.removeProperty("peak")
+            }
+        }
         for (batch in features.chunked(OBSERVATIONS_PER_BATCH)) {
             if (isCancelled()) return HTTP_CANCELLED
             val status = when (val batchStatus = api.publish(batch, recordingName)) {
-                HttpURLConnection.HTTP_CONFLICT -> publishOneByOne(batch, recordingName)
+                HttpURLConnection.HTTP_CONFLICT ->
+                    if (summary) batchStatus else publishOneByOne(batch, recordingName)
                 else -> batchStatus
             }
             if (status != HttpURLConnection.HTTP_OK) return status

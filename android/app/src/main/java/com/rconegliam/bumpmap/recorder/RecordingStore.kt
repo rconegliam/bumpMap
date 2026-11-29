@@ -2,60 +2,42 @@ package com.rconegliam.bumpmap.recorder
 
 import android.content.Context
 import com.rconegliam.bumpmap.detection.DetectionStore
-import com.rconegliam.bumpmap.sync.RecordingSync
+import com.rconegliam.bumpmap.detection.isRecordingSummary
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.UUID
 
-/** Finished recordings waiting for the server, counted per trip. */
-data class PendingUploads(val trips: Int = 0, val bytes: Long = 0)
+/** Finished groups waiting for the server, one group per summary block or legacy trip. */
+data class PendingUploads(val groups: Int = 0, val bytes: Long = 0)
 
-/**
- * App-private staging for recordings. A recording streams to these files while the car moves and
- * stays here only until the server acknowledged it; the upload worker then deletes it.
- */
+/** App-private queue of summary blocks and legacy recordings. */
 object RecordingStore {
     private const val DIR = "recordings"
     private val activeNames = mutableSetOf<String>()
 
-    fun fileName(now: Date): String =
-        "bumpmap_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(now) + ".csv"
-
-    /** First unused base name; suffixes keep the legacy name format when a second is reused. */
-    internal fun freeBaseName(baseName: String, isTaken: (String) -> Boolean): String =
-        generateSequence(0) { it + 1 }
-            .map { if (it == 0) baseName else "$baseName-$it" }
-            .first { !isTaken(it) }
-
     @Synchronized
-    fun newFile(context: Context, now: Date = Date()): File {
-        val directory = dir(context)
-        val baseName = fileName(now).removeSuffix(".csv")
-        val candidate = freeBaseName(baseName) { name ->
-            "$name.csv" in activeNames || DetectionStore.fileFor(context, "$name.csv").exists() ||
-                RecordingSync.wasArchived(context, name) || !File(directory, "$name.csv").createNewFile()
-        }
-        activeNames.add("$candidate.csv")
-        return File(directory, "$candidate.csv")
-    }
+    internal fun newSummary(context: Context, tripId: UUID, block: Int): File =
+        DetectionStore.newSummary(context, tripId, block).also { activeNames += it.name }
 
     @Synchronized
     fun finish(file: File) {
         activeNames.remove(file.name)
     }
 
-    /** Finished files to archive, including legacy files saved by earlier app versions. */
+    /** Finished files only. A mid-recording process exit also leaves a recoverable summary. */
     @Synchronized
-    fun archiveFiles(context: Context): List<File> =
+    internal fun finishedFiles(context: Context): List<File> =
         (list(context) + DetectionStore.list(context))
-            .filter { "${it.nameWithoutExtension}.csv" !in activeNames }
+            .filter { it.name !in activeNames }
             .sortedBy { it.name }
 
     fun pending(context: Context): PendingUploads {
-        val files = archiveFiles(context)
+        val files = finishedFiles(context)
         return PendingUploads(files.map { it.nameWithoutExtension }.distinct().size, files.sumOf { it.length() })
     }
+
+    internal fun uploadFiles(context: Context, summaries: Boolean): List<File> =
+        finishedFiles(context).filter { it.isRecordingSummary() == summaries }
+            .let { if (summaries) it.sortedBy(File::lastModified) else it }
 
     private fun list(context: Context): List<File> =
         dir(context).listFiles { file -> file.extension == "csv" }?.toList().orEmpty()

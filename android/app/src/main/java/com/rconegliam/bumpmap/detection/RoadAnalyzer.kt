@@ -116,6 +116,9 @@ class RoadAnalyzer(
         if (segmentLengthM >= config.segmentLengthM) endSegment()
     }
 
+    /** Publish the measured tail at a summary boundary without resetting GPS or sensor state. */
+    internal fun flushSegment() = endSegment()
+
     private fun endSegment() {
         publishSegment()
         segmentPoints.clear()

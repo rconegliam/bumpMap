@@ -33,21 +33,23 @@ internal data class Observation(
     val geometry: Geometry,
     val properties: ObservationProperties,
 ) {
-    fun valid(): Boolean {
+    fun valid(summary: Boolean = false): Boolean {
         if (type != "Feature" || parseId(id) == null || !properties.speedKmh.isFinite() ||
             properties.speedKmh < 0
         ) return false
         if (properties.recordingId != null && parseId(properties.recordingId) == null) return false
 
         val coordinates = geometry.coordinates
+        val validSegmentScore = if (summary) properties.quality == null && properties.score == null
+        else properties.quality in qualities && properties.score != null && properties.score in 0..100
+        val validEventPeak = if (summary) properties.peak == null else properties.peak.isMagnitude()
         return when (properties.kind) {
             "segment" -> geometry.type == "LineString" &&
-                coordinates.isLine() &&
-                properties.quality in qualities && properties.score != null && properties.score in 0..100 &&
+                coordinates.isLine() && validSegmentScore &&
                 properties.roughness.isMagnitude() && properties.eventType == null && properties.peak == null &&
                 properties.validObstacleCounts()
             "event" -> geometry.type == "Point" && coordinates.position() != null &&
-                properties.eventType in eventTypes && properties.peak.isMagnitude() &&
+                properties.eventType in eventTypes && validEventPeak &&
                 properties.quality == null && properties.score == null && properties.roughness == null &&
                 properties.potholes == null && properties.speedBumps == null
             else -> false

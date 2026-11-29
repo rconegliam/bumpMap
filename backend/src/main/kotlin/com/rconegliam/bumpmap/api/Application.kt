@@ -233,17 +233,19 @@ internal fun Application.bumpMapApi(
                         call.respond(HttpStatusCode.UnsupportedMediaType, ApiError("expected_json"))
                         return@post
                     }
+                    val recordingName = call.request.queryParameters["recording_name"]
+                    val summaryTrip = recordingName?.let(::summaryTripName)
                     val batch = call.receive<ObservationBatch>()
                     if (batch.type != "FeatureCollection" || batch.features.size !in 1..MAX_BATCH_SIZE ||
-                        batch.features.any { !it.valid() } ||
+                        batch.features.any { !it.valid(summary = summaryTrip != null) } ||
                         batch.features.distinctBy { it.id }.size != batch.features.size
                     ) {
                         call.respond(HttpStatusCode.BadRequest, ApiError("invalid_observations"))
                         return@post
                     }
                     val installationId = call.principal<UserIdPrincipal>()?.name?.let(::parseId)
-                    val recordingName = call.request.queryParameters["recording_name"]
-                    if (recordingName != null && (objectArchive == null || installationId == null ||
+                    if (recordingName != null && ((objectArchive == null && summaryTrip == null) ||
+                            installationId == null ||
                             !validRecordingName(recordingName, "ndjson"))) {
                         call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
                         return@post
@@ -256,7 +258,7 @@ internal fun Application.bumpMapApi(
                             if (recordingName == null) {
                                 installationStore.ownsCompletedDetections(installationId, recordingId)
                             } else {
-                                installationStore.ownsRecording(installationId, recordingId, recordingName)
+                                installationStore.ownsRecording(installationId, recordingId, summaryTrip ?: recordingName)
                             }
                         }
                         if (!owns) {

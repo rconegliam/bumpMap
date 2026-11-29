@@ -29,12 +29,6 @@
     <string name="record_gps_accuracy">Precisão do GPS: %1$s m</string>
     <string name="record_shake">Trepidação vertical: %1$s m/s²</string>
     <string name="record_samples">Amostras de sensores: %1$d</string>
-    <plurals name="record_marks">
-        <item quantity="one">%d marcação</item>
-        <item quantity="many">%d marcações</item>
-        <item quantity="other">%d marcações</item>
-    </plurals>
-
     <string name="record_quality">Qualidade da rua: %1$s (%2$d/100)</string>
     <string name="record_quality_waiting">Qualidade da rua: dirija acima de 12 km/h…</string>
     <string name="record_potholes">Buracos detectados: %1$d</string>
@@ -44,19 +38,14 @@
     <string name="quality_poor">Ruim</string>
     <string name="quality_bad">Péssima</string>
 
-    <string name="mark_section">Opcional: marque o que você passou (ajuda a calibrar a detecção)</string>
-    <string name="mark_bump">Lombada</string>
-    <string name="mark_pothole">Buraco</string>
-    <string name="mark_rough">Pavimento ruim</string>
-
     <string name="uploads_title">Envio ao servidor</string>
     <plurals name="uploads_pending">
-        <item quantity="one">%1$d viagem aguardando o servidor (%2$s)</item>
-        <item quantity="many">%1$d viagens aguardando o servidor (%2$s)</item>
-        <item quantity="other">%1$d viagens aguardando o servidor (%2$s)</item>
+        <item quantity="one">%1$d envio pendente (%2$s)</item>
+        <item quantity="many">%1$d envios pendentes (%2$s)</item>
+        <item quantity="other">%1$d envios pendentes (%2$s)</item>
     </plurals>
-    <string name="uploads_done">Todas as viagens estão salvas no servidor.</string>
-    <string name="uploads_note">Cada viagem fica neste celular só até o servidor confirmar o recebimento; depois ela é removida.</string>
+    <string name="uploads_done">Nenhum envio pendente.</string>
+    <string name="uploads_note">O app prepara um envio a cada cinco minutos e ao encerrar a gravação. O celular remove cada bloco depois que o servidor confirma o recebimento.</string>
     <string name="uploads_retry">Tentar agora</string>
 
     <string name="permission_denied">A permissão de localização é necessária para gravar trajetos.</string>
@@ -72,14 +61,14 @@
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_map_data">Dados do mapa © colaboradores do OpenStreetMap. Mapa base por OpenFreeMap.</string>
     <string name="sync_title">Sincronização com o servidor</string>
-    <string name="sync_description">O BumpMap envia automaticamente os trajetos finalizados ao banco de dados do servidor e carrega o mapa compartilhado de todas as instalações. O envio inclui trajetos do GPS, leituras dos sensores, marcações manuais e detecções automáticas. Trechos medidos, velocidades médias e detecções aparecem no mapa compartilhado.</string>
+    <string name="sync_description">Durante a viagem, o BumpMap envia automaticamente trechos medidos, velocidades médias e buracos e lombadas detectados.</string>
     <string name="sync_mobile_data">Enviar pelos dados móveis</string>
-    <string name="sync_mobile_data_description">Desligado: o envio aguarda Wi-Fi ou outra rede sem cobrança por dados. As gravações usam cerca de 50 MB por hora.</string>
+    <string name="sync_mobile_data_description">Com esta opção desativada, o envio aguarda Wi-Fi ou outra rede sem cobrança por dados.</string>
     <string name="sync_waiting_wifi">Aguardando Wi-Fi para enviar.</string>
     <string name="sync_waiting_network">Aguardando conexão para enviar.</string>
     <string name="sync_running">Enviando ao servidor…</string>
-    <string name="sync_unauthorized">O servidor não pôde autorizar esta instalação do app. Suas viagens continuam neste celular.</string>
+    <string name="sync_unauthorized">O servidor não pôde autorizar esta instalação do app. Os dados pendentes continuam neste celular.</string>
     <string name="sync_archive_full">O arquivo do servidor está cheio. Suas viagens continuam neste celular até haver espaço.</string>
-    <string name="sync_rejected">O servidor recusou algumas viagens. Elas continuam neste celular e serão reenviadas na próxima tentativa.</string>
+    <string name="sync_rejected">O servidor recusou alguns envios. Os dados continuam neste celular para a próxima tentativa.</string>
     <string name="sync_retrying">Envio interrompido. Ele será retomado automaticamente.</string>
 </resources>

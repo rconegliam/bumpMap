@@ -12,27 +12,20 @@ import java.net.HttpURLConnection
 import java.util.UUID
 
 internal const val SYNC_OUTCOME = "recording-sync-outcome"
+internal const val SYNC_SUMMARIES = "recording-sync-summaries"
 
 internal class RecordingUploadWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result {
         RecordingSync.clearLegacyToken(applicationContext)
-        val files = RecordingStore.archiveFiles(applicationContext)
-        if (files.none { it.exists() && (it.extension == "csv" || it.extension == "ndjson") }) {
+        val summaries = inputData.getBoolean(SYNC_SUMMARIES, false)
+        val files = RecordingStore.uploadFiles(applicationContext, summaries)
+        if (files.isEmpty()) {
             RecordingSync.notifyPendingChanged()
             return Result.success()
         }
         val installationId = RecordingSync.installationId(applicationContext)
         val token = RecordingSync.enrollmentToken(applicationContext)
-        val archiveStatus = try {
-            PilotMapApi.objectArchiveStatus()
-        } catch (_: IOException) {
-            return Result.retry()
-        }
-        val useObjectStorage = when (archiveStatus) {
-            HttpURLConnection.HTTP_NO_CONTENT -> true
-            HttpURLConnection.HTTP_NOT_FOUND -> false
-            else -> return Result.retry()
-        }
+        val useObjectStorage = !summaries && (objectArchiveAvailable() ?: return Result.retry())
         val archiver = RecordingArchiver(
             api = HttpArchiveApi(token),
             checkpoints = PreferenceCheckpoints(RecordingSync.checkpoints(applicationContext)),
@@ -46,11 +39,23 @@ internal class RecordingUploadWorker(context: Context, parameters: WorkerParamet
         return when (outcome) {
             ArchiveOutcome.SUCCESS -> Result.success()
             ArchiveOutcome.RETRY -> Result.retry()
-            else -> failure(outcome)
+            else -> {
+                val details = workDataOf(SYNC_OUTCOME to outcome.name)
+                // Keep the next summary request runnable even if this batch was rejected.
+                if (summaries) Result.success(details) else Result.failure(details)
+            }
         }
     }
 
-    private fun failure(outcome: ArchiveOutcome) = Result.failure(workDataOf(SYNC_OUTCOME to outcome.name))
+    private fun objectArchiveAvailable(): Boolean? = try {
+        when (PilotMapApi.objectArchiveStatus()) {
+            HttpURLConnection.HTTP_NO_CONTENT -> true
+            HttpURLConnection.HTTP_NOT_FOUND -> false
+            else -> null
+        }
+    } catch (_: IOException) {
+        null
+    }
 }
 
 private class HttpArchiveApi(private val token: String) : ArchiveApi {

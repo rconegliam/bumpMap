@@ -44,6 +44,24 @@ class RoadAnalyzerTest {
     private fun noise(amplitude: Double) = { t: Double -> amplitude * sin(2 * PI * 13 * t) }
 
     @Test
+    fun flushesMeasuredTailAndContinuesFromTheLastPoint() {
+        drive(36.0, 3.0) { 0.4 }
+        assertTrue(segments.isEmpty())
+        analyzer.flushSegment()
+        assertEquals(20.0, segments.single().lengthM, 0.001)
+        val boundary = segments.single().points.last()
+
+        drive(36.0, 1.0) { 0.4 }
+        analyzer.flushSegment()
+        analyzer.flushSegment()
+        assertEquals(2, segments.size)
+        val finalSegment = segments.last()
+        assertEquals(boundary, finalSegment.points.first())
+        assertEquals(10.0, finalSegment.speedMps, 0.001)
+        assertEquals(10.0, finalSegment.lengthM, 0.001)
+    }
+
+    @Test
     fun smoothRoadIsGoodAndHasNoEvents() {
         drive(40.0, 20.0, signal = noise(0.3))
         assertTrue(segments.size >= 5)

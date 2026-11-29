@@ -1,6 +1,7 @@
 package com.rconegliam.bumpmap.sync
 
 import com.rconegliam.bumpmap.detection.archiveRecordingId
+import com.rconegliam.bumpmap.detection.SUMMARY_PREFIX
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,6 +86,30 @@ class RecordingArchiverTest {
         val csv = File(folder.root, "$baseName.csv").apply { writeBytes(ByteArray(csvBytes) { (it % 251).toByte() }) }
         val ndjson = File(folder.root, "$baseName.ndjson").apply { writeText((1..detections).joinToString("\n") { SEGMENT }) }
         return listOf(csv, ndjson)
+    }
+
+    @Test
+    fun retriesPartlyPublishedSummaryWithoutArchivingOrDuplicatingObservations() {
+        val trip = "$SUMMARY_PREFIX${UUID.randomUUID()}"
+        val first = File(folder.root, "${trip}_0.ndjson").apply { writeText(List(41) { SEGMENT }.joinToString("\n")) }
+        val finalBlock = File(folder.root, "${trip}_1.ndjson").apply { writeText(SEGMENT) }
+        server.publishStatus = { if (server.publishedNames.size == 2) 503 else null }
+
+        assertEquals(ArchiveOutcome.RETRY, archiver().run(listOf(first, finalBlock)))
+        assertEquals(40, server.observations.size)
+        assertTrue(first.exists())
+        assertTrue(finalBlock.exists())
+
+        server.publishStatus = { null }
+        assertEquals(ArchiveOutcome.SUCCESS, archiver().run(listOf(first, finalBlock)))
+        assertEquals(42, server.observations.size)
+        assertTrue(server.putRequests.isEmpty())
+        assertTrue(checkpoints.values.isEmpty())
+        assertFalse(first.exists())
+        assertFalse(finalBlock.exists())
+        val features = server.observations.values.map(Feature::fromJson)
+        assertEquals(setOf(id(trip).toString()), features.map { it.getStringProperty("recording_id") }.toSet())
+        assertTrue(features.all { it.hasProperty("roughness") && !it.hasProperty("score") && !it.hasProperty("quality") })
     }
 
     @Test

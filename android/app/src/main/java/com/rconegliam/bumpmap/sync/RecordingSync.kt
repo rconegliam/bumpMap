@@ -8,7 +8,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import com.rconegliam.bumpmap.detection.archiveRecordingId
+import androidx.work.workDataOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,11 +22,11 @@ private const val ENROLLMENT_TOKEN_BYTES = 32
 private const val ENROLLMENT_TOKEN_HEX_LENGTH = ENROLLMENT_TOKEN_BYTES * 2
 
 /**
- * Recordings are staged on the phone until PostgreSQL acknowledged them, and the map reads
- * observations from the server. Each installation automatically enrolls a random bearer token.
+ * Stages measurements until the server confirms them and automatically enrolls each installation.
  */
 internal object RecordingSync {
     const val WORK_NAME = "recording-sync"
+    const val SUMMARY_WORK_NAME = "recording-summary-sync"
     internal const val LEGACY_TOKEN = "token"
     internal const val ENROLLMENT_TOKEN = "enrollment-token"
     internal const val INSTALLATION_ID = "installation-id"
@@ -64,25 +64,27 @@ internal object RecordingSync {
         enqueue(context, ExistingWorkPolicy.REPLACE)
     }
 
-    fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
+    fun enqueue(context: Context, policy: ExistingWorkPolicy) {
+        enqueue(context, policy, summaries = false)
+        enqueue(context, policy, summaries = true)
+    }
+
+    fun enqueueSummaries(context: Context) = enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE, summaries = true)
+
+    private fun enqueue(context: Context, policy: ExistingWorkPolicy, summaries: Boolean) {
         val network = if (usesMobileData(context)) NetworkType.CONNECTED else NetworkType.UNMETERED
         val request = OneTimeWorkRequestBuilder<RecordingUploadWorker>()
+            .setInputData(workDataOf(SYNC_SUMMARIES to summaries))
             .setConstraints(Constraints(requiredNetworkType = network))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
+        val name = if (summaries) SUMMARY_WORK_NAME else WORK_NAME
+        WorkManager.getInstance(context).enqueueUniqueWork(name, policy, request)
     }
 
     fun notifyPublished() = mutablePublished.update { it + 1 }
 
     fun notifyPendingChanged() = mutablePending.update { it + 1 }
-
-    /** True when a recording with this base name was archived, so the name must not be reused. */
-    fun wasArchived(context: Context, baseName: String): Boolean =
-        checkpoints(context).getBoolean(archivedKey(recordingId(context, baseName)), false)
-
-    private fun recordingId(context: Context, baseName: String): UUID =
-        archiveRecordingId(installationId(context), baseName)
 
     @Synchronized
     fun installationId(context: Context): String = installationId(settings(context))
