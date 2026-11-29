@@ -2,7 +2,6 @@ package com.rconegliam.bumpmap.detection
 
 import java.util.UUID
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.maplibre.geojson.LineString
 
@@ -31,7 +30,7 @@ class SummaryObservationsTest {
     fun pendingSegmentSurvivesInterruptionAndLaterReceivesItsObstacleCount() {
         summaries.addSegment(segment(100L, 200L))
         summaries.advance(eventsResolvedThroughNs = 149L, nextSegmentStartNs = 200L)
-        assertTrue(summaries.hasPendingSegments)
+        assertEquals(200L, summaries.pendingSegmentEndNs)
         val pending = mapFeatures(block.asSequence(), recordingId).single()
         assertEquals(0, pending.getNumberProperty(SPEED_BUMP_COUNT).toInt())
 
@@ -48,7 +47,7 @@ class SummaryObservationsTest {
         summaries.addSegment(segment(100L, 200L))
         summaries.advance(eventsResolvedThroughNs = 149L, nextSegmentStartNs = 200L)
         summaries.finishPendingSegments()
-        assertTrue(!summaries.hasPendingSegments)
+        assertEquals(null, summaries.pendingSegmentEndNs)
         assertEquals(0, obstacleCount(POTHOLE_COUNT))
 
         block.clear()

@@ -5,7 +5,7 @@ internal class SummaryObservations(private val write: (String) -> Unit) {
     private val segments = ArrayDeque<PendingSegment>()
     private val events = mutableListOf<RoadEvent>()
     private var nextSegmentIndex = 0
-    val hasPendingSegments: Boolean get() = segments.isNotEmpty()
+    val pendingSegmentEndNs: Long? get() = segments.lastOrNull()?.endNs
 
     fun addSegment(segment: RoadSegment) {
         val pending = PendingSegment(segment, nextSegmentIndex++)

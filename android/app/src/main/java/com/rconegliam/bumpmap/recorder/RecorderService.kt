@@ -210,8 +210,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             worker.removeCallbacks(publisher)
             closingSummary = false
             analyzer?.flushSegment()
-            observations.finishPendingSegments()
-            finishSummary()
+            finishPendingSummary()
             analyzer = null
             wakeLock?.takeIf { it.isHeld }?.release()
             wakeLock = null
@@ -336,7 +335,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
 
     private fun advanceObservations(activeAnalyzer: RoadAnalyzer) {
         observations.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
-        if (closingSummary && !observations.hasPendingSegments) completeCheckpoint()
+        if (closingSummary && observations.pendingSegmentEndNs == null) completeCheckpoint()
     }
 
     private fun scheduleCheckpoint() =
@@ -345,9 +344,14 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private fun completeCheckpoint() {
         closingSummary = false
         worker.removeCallbacks(checkpointDeadline)
+        finishPendingSummary()
+        if (analyzer != null) scheduleCheckpoint()
+    }
+
+    private fun finishPendingSummary() {
+        observations.pendingSegmentEndNs?.let { analyzer?.finishEventsThrough(it) }
         observations.finishPendingSegments()
         finishSummary()
-        if (analyzer != null) scheduleCheckpoint()
     }
 
     private fun finishSummary() {

@@ -1,5 +1,6 @@
 package com.rconegliam.bumpmap.detection
 
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,6 +60,32 @@ class RoadAnalyzerTest {
         assertEquals(boundary, finalSegment.points.first())
         assertEquals(10.0, finalSegment.speedMps, 0.001)
         assertEquals(10.0, finalSegment.lengthM, 0.001)
+    }
+
+    @Test
+    fun checkpointClassifiesAnImpactBeforeSealingItsSegmentWhenSamplesPause() {
+        val block = mutableListOf<String>()
+        val observations = SummaryObservations { block.add(it) }
+        val analyzer = RoadAnalyzer(onSegment = observations::addSegment, onEvent = observations::addEvent)
+        val startNs = 1_000_000_000L
+        analyzer.onLocation(startNs, start.lat, start.lon, 10.0, 0.0, 5.0)
+        repeat(99) { i -> analyzer.onVertical(startNs + (i + 1) * 10_000_000L, 0.1) }
+        analyzer.onVertical(startNs + 1_000_000_000L, 15.0)
+        val end = Geo.destination(start, 0.0, 10.0)
+        analyzer.onLocation(startNs + 1_000_000_000L, end.lat, end.lon, 10.0, 0.0, 5.0)
+        analyzer.flushSegment()
+        observations.advance(analyzer.eventsResolvedThroughNs, analyzer.nextSegmentStartNs)
+        assertEquals(1, block.size)
+
+        analyzer.finishEventsThrough(checkNotNull(observations.pendingSegmentEndNs))
+        observations.finishPendingSegments()
+        val features = mapFeatures(block.asSequence(), UUID.randomUUID())
+        assertEquals(2, features.size)
+        assertEquals(1, features.single { it.hasProperty(POTHOLE_COUNT) }.getNumberProperty(POTHOLE_COUNT).toInt())
+
+        block.clear()
+        analyzer.onVertical(startNs + 2_000_000_000L, 0.0)
+        assertTrue(block.isEmpty())
     }
 
     @Test

@@ -38,10 +38,11 @@ class RoadAnalyzer(
 
     private var eventCandidate: EventCandidate? = null
     private var refractoryUntilNs = Long.MIN_VALUE
+    private var closedEventsThroughNs = Long.MIN_VALUE
 
     /** No future event can start at or before this timestamp. */
     internal val eventsResolvedThroughNs: Long
-        get() = eventCandidate?.let { it.startNs - 1 } ?: lastSampleNs
+        get() = max(closedEventsThroughNs, eventCandidate?.let { it.startNs - 1 } ?: lastSampleNs)
 
     /** Lower bound for a segment that the analyzer may still emit. */
     internal val nextSegmentStartNs: Long
@@ -127,6 +128,13 @@ class RoadAnalyzer(
     /** Publish the measured tail at a summary boundary without resetting GPS or sensor state. */
     internal fun flushSegment() = endSegment()
 
+    /** Close an upload boundary even if the sensor paused before delivering the last sample. */
+    internal fun finishEventsThrough(tNs: Long) {
+        closedEventsThroughNs = max(closedEventsThroughNs, tNs)
+        val candidate = eventCandidate?.takeIf { it.startNs <= tNs } ?: return
+        finishEvent(candidate, max(lastSampleNs, candidate.startNs + config.eventWindowNs))
+    }
+
     private fun endSegment() {
         publishSegment()
         segmentPoints.clear()
@@ -175,6 +183,7 @@ class RoadAnalyzer(
      * for a while. A pothole is a sharp spike that the low-pass filter mostly removes.
      */
     private fun detectEvent(tNs: Long, dtNs: Long, highPass: Double) {
+        if (tNs <= closedEventsThroughNs) return
         val fix = lastFix
         val fixAgeNs = tNs - lastFixNs
         if (fix == null || fixAgeNs !in 0..config.maxExtrapolationNs) {
@@ -199,8 +208,10 @@ class RoadAnalyzer(
         } else {
             candidate.lowPassAboveSinceNs = null
         }
-        if (tNs - candidate.startNs < config.eventWindowNs) return
+        if (tNs - candidate.startNs >= config.eventWindowNs) finishEvent(candidate, tNs)
+    }
 
+    private fun finishEvent(candidate: EventCandidate, tNs: Long) {
         val type = when {
             candidate.longestLowPassAboveNs >= config.bumpMinDurationNs && candidate.speedMps <= config.maxBumpSpeedMps ->
                 EventType.SPEED_BUMP
