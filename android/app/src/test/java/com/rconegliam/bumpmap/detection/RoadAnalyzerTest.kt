@@ -67,25 +67,39 @@ class RoadAnalyzerTest {
         val block = mutableListOf<String>()
         val observations = SummaryObservations { block.add(it) }
         val analyzer = RoadAnalyzer(onSegment = observations::addSegment, onEvent = observations::addEvent)
-        val startNs = 1_000_000_000L
-        analyzer.onLocation(startNs, start.lat, start.lon, 10.0, 0.0, 5.0)
-        repeat(99) { i -> analyzer.onVertical(startNs + (i + 1) * 10_000_000L, 0.1) }
-        analyzer.onVertical(startNs + 1_000_000_000L, 15.0)
-        val end = Geo.destination(start, 0.0, 10.0)
-        analyzer.onLocation(startNs + 1_000_000_000L, end.lat, end.lon, 10.0, 0.0, 5.0)
-        analyzer.flushSegment()
+        val endNs = driveThroughInitialImpact(analyzer)
         observations.advance(analyzer.eventsResolvedThroughNs, analyzer.nextSegmentStartNs)
         assertEquals(1, block.size)
 
-        analyzer.finishEventsThrough(checkNotNull(observations.pendingSegmentEndNs))
+        analyzer.finishEventsThrough(checkNotNull(observations.pendingSegmentEndNs), endNs + 1_000_000_000L)
         observations.finishPendingSegments()
         val features = mapFeatures(block.asSequence(), UUID.randomUUID())
         assertEquals(2, features.size)
         assertEquals(1, features.single { it.hasProperty(POTHOLE_COUNT) }.getNumberProperty(POTHOLE_COUNT).toInt())
 
         block.clear()
-        analyzer.onVertical(startNs + 2_000_000_000L, 0.0)
+        analyzer.onVertical(endNs + 1_000_000_000L, 0.0)
         assertTrue(block.isEmpty())
+    }
+
+    @Test
+    fun closingDuringAnImpactDoesNotTurnAnInitialSpikeIntoAPothole() {
+        val endNs = driveThroughInitialImpact(analyzer)
+        analyzer.finishEventsThrough(endNs, endNs + 50_000_000L)
+        assertEquals(1, segments.size)
+        assertTrue(events.isEmpty())
+    }
+
+    private fun driveThroughInitialImpact(analyzer: RoadAnalyzer): Long {
+        val startNs = 1_000_000_000L
+        val endNs = startNs + 1_000_000_000L
+        analyzer.onLocation(startNs, start.lat, start.lon, 10.0, 0.0, 5.0)
+        repeat(99) { i -> analyzer.onVertical(startNs + (i + 1) * 10_000_000L, 0.1) }
+        analyzer.onVertical(endNs, 15.0)
+        val end = Geo.destination(start, 0.0, 10.0)
+        analyzer.onLocation(endNs, end.lat, end.lon, 10.0, 0.0, 5.0)
+        analyzer.flushSegment()
+        return endNs
     }
 
     @Test

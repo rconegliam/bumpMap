@@ -129,10 +129,13 @@ class RoadAnalyzer(
     internal fun flushSegment() = endSegment()
 
     /** Close an upload boundary even if the sensor paused before delivering the last sample. */
-    internal fun finishEventsThrough(tNs: Long) {
+    internal fun finishEventsThrough(tNs: Long, elapsedNs: Long) {
         closedEventsThroughNs = max(closedEventsThroughNs, tNs)
         val candidate = eventCandidate?.takeIf { it.startNs <= tNs } ?: return
-        finishEvent(candidate, max(lastSampleNs, candidate.startNs + config.eventWindowNs))
+        // A spike alone can still turn out to be a speed bump before the window ends.
+        val endNs = candidate.startNs + config.eventWindowNs
+        if (elapsedNs >= endNs) finishEvent(candidate, max(lastSampleNs, endNs))
+        else eventCandidate = null
     }
 
     private fun endSegment() {

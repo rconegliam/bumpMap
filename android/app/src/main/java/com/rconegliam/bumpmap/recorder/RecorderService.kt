@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -210,7 +211,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             worker.removeCallbacks(publisher)
             closingSummary = false
             analyzer?.flushSegment()
-            finishPendingSummary()
+            finishSummary()
             analyzer = null
             wakeLock?.takeIf { it.isHeld }?.release()
             wakeLock = null
@@ -344,17 +345,15 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private fun completeCheckpoint() {
         closingSummary = false
         worker.removeCallbacks(checkpointDeadline)
-        finishPendingSummary()
+        observations.pendingSegmentEndNs?.let {
+            analyzer?.finishEventsThrough(it, SystemClock.elapsedRealtimeNanos())
+        }
+        finishSummary()
         if (analyzer != null) scheduleCheckpoint()
     }
 
-    private fun finishPendingSummary() {
-        observations.pendingSegmentEndNs?.let { analyzer?.finishEventsThrough(it) }
-        observations.finishPendingSegments()
-        finishSummary()
-    }
-
     private fun finishSummary() {
+        observations.finishPendingSegments()
         runCatching { detectionWriter?.close() }
         detectionWriter = null
         summaryFile?.let { file ->
