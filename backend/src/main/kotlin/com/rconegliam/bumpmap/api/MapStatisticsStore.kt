@@ -106,27 +106,13 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
               AND props.value->>'potholes' IS NOT NULL
               AND props.value->>'speed_bumps' IS NOT NULL
               AND (props.value->>'roughness' IS NOT NULL OR props.value->>'score' IS NOT NULL)
-        ), calibrated AS (
-            SELECT *, COALESCE(
-                ${roundPositive("roughness_score")}, score
-            ) AS pavement_score
-            FROM matched
-            CROSS JOIN LATERAL (
-                SELECT CASE WHEN roughness IS NOT NULL
-                            THEN 100 * (1 - LEAST(1., GREATEST(0., (roughness - 0.6) / (2.5::double precision - 0.6))))
-                       END AS roughness_score
-            ) AS calibration
-        ), scored AS (
-            SELECT *, (100 - LEAST(100, GREATEST(0, pavement_score))) * 0.25::double precision
-                      + (1 - LEAST(60., GREATEST(0., speed_kmh)) / 60) * 10 AS base_penalty
-            FROM calibrated
         ), grouped AS MATERIALIZED (
             SELECT area_id, street_name, COUNT(*) AS segment_count, SUM(length_metres) / 1000 AS observed_km,
                    AVG(speed_kmh) AS average_speed_kmh,
-                   AVG(${roundPositive("base_penalty")} + potholes * 20::bigint + speed_bumps * 12::bigint)
-                       AS average_penalty_points,
+                   AVG(bumpmap_map_penalty(COALESCE(bumpmap_pavement_score(roughness), score),
+                                           speed_kmh, potholes, speed_bumps)) AS average_penalty_points,
                    SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps
-            FROM scored
+            FROM matched
             GROUP BY area_id, street_name
         )
         SELECT totals.total, page.*, area.name AS area_name, parent.name AS parent_name,
@@ -139,9 +125,6 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
         ORDER BY $order
     """.trimIndent()
 }
-
-// Match Kotlin's roundToInt for nonnegative scores, including ties, without rounding the fraction first.
-internal fun roundPositive(value: String): String = "(FLOOR($value)::int + ($value - FLOOR($value) >= 0.5)::int)"
 
 // ST_DWithin can use a GiST index on geom::geography. Use exact metres to select one of the nearby ways.
 private val STREET_MATCH = """

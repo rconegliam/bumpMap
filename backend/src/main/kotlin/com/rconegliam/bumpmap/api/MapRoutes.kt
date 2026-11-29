@@ -83,7 +83,7 @@ internal data class MapProperties(
 private fun mapObservation(feature: Observation): MapObservation {
     val properties = feature.properties
     val pavementScore = properties.roughness?.let {
-        (100 * (1 - ((it - 0.6) / (2.5 - 0.6)).coerceIn(0.0, 1.0))).roundToInt()
+        (100 * (1 - ((it - 0.75) / (2.5 - 0.75)).coerceIn(0.0, 1.0))).roundToInt()
     } ?: properties.score
     val penaltyPoints = if (
         feature.geometry.type == "LineString" && properties.speedKmh.isFinite() && properties.speedKmh >= 0 &&

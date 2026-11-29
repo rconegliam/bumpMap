@@ -77,7 +77,7 @@ class MapStatisticsApiTest {
                 .jsonArray.map { it.jsonObject }
                 .filter { it.getValue("id").jsonPrimitive.content in west }
                 .map { it.getValue("properties").jsonObject.getValue("penalty_points").jsonPrimitive.long }
-            assertEquals(listOf(0L, 0L, 13L, 37L, 50L), westScores.sorted())
+            assertEquals(listOf(0L, 0L, 13L, 37L, 49L), westScores.sorted())
             assertEquals(westScores.average(), alpha.averagePenaltyPoints)
 
             // Some measurements have state or country coverage only.
@@ -86,7 +86,7 @@ class MapStatisticsApiTest {
             assertEquals("Central", state.state)
             assertEquals("Testland", state.country)
             assertEquals(8L, state.segmentCount)
-            assertEquals(13.5, state.averagePenaltyPoints)
+            assertEquals(12.875, state.averagePenaltyPoints)
 
             val country = client.statistics("level=country").items.single()
             assertEquals("XT", country.id)
@@ -116,8 +116,8 @@ class MapStatisticsApiTest {
             assertEquals(1L, beta.segmentCount)
             assertEquals(3 * MEASURED_KM, alpha.observedKm, 0.00001)
             assertEquals(64.0, alpha.averageSpeedKmh)
-            assertEquals(29.0, alpha.averagePenaltyPoints)
-            assertEquals(4.0, beta.averagePenaltyPoints)
+            assertEquals(86.0 / 3, alpha.averagePenaltyPoints)
+            assertEquals(2.0, beta.averagePenaltyPoints)
             assertEquals(1L, alpha.potholes)
             assertEquals(2L, alpha.speedBumps)
             assertEquals(listOf(beta.id, alpha.id), client.statistics("level=street&sort=best").items.map { it.id })

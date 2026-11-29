@@ -65,11 +65,11 @@ class RoadMapMetricsTest {
 
     @Test
     fun archivedRoughnessDistinguishesNormalShakeFromRoughPavement() {
-        val roughness = listOf(0.59, 0.60, 0.61, 0.78, 0.79, 1.60, 1.69, 1.70, 2.50)
+        val roughness = listOf(0.74, 0.75, 0.76, 0.91, 0.92, 1.60, 1.75, 1.76, 2.50)
         val metrics = roughness.map { checkNotNull(RoadMapMetrics.from(archivedSegment(it))) }
 
-        assertEquals(listOf(100, 100, 99, 91, 90, 47, 43, 42, 0), metrics.map { it.pavementScore })
-        assertEquals(listOf(5L, 5L, 5L, 7L, 8L, 18L, 19L, 20L, 30L), metrics.map { it.penaltyPoints })
+        assertEquals(listOf(100, 100, 99, 91, 90, 51, 43, 42, 0), metrics.map { it.pavementScore })
+        assertEquals(listOf(5L, 5L, 5L, 7L, 8L, 17L, 19L, 20L, 30L), metrics.map { it.penaltyPoints })
         assertEquals(
             List(4) { RoadQuality.GOOD } + List(3) { RoadQuality.FAIR } + List(2) { RoadQuality.POOR },
             metrics.map { it.quality },

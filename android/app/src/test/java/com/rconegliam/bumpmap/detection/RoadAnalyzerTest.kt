@@ -53,6 +53,14 @@ class RoadAnalyzerTest {
     }
 
     @Test
+    fun moderateVibrationCanStillBeGoodPavement() {
+        drive(40.0, 12.0, signal = noise(1.15))
+        assertTrue(segments.isNotEmpty())
+        assertTrue(segments.all { it.roughness > 0.75 && it.quality == RoadQuality.GOOD && it.score >= 95 })
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
     fun roughRoadIsBad() {
         drive(40.0, 20.0, signal = noise(3.0))
         assertTrue(segments.isNotEmpty())
@@ -154,12 +162,26 @@ class RoadAnalyzerTest {
     }
 
     @Test
+    fun lightSharpJoltIsNotAPothole() {
+        drive(40.0, 3.0) { 0.0 }
+        drive(40.0, 3.0) { t -> if (t in 1.0..1.04) 5.5 else 0.0 }
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
     fun slowHeaveIsSpeedBump() {
         drive(20.0, 3.0, signal = noise(0.3))
         drive(20.0, 3.0) { t -> if (t in 1.0..1.5) 3.0 * sin(2 * PI * (t - 1.0)) else 0.0 }
         drive(20.0, 3.0, signal = noise(0.3))
         assertEquals(listOf(EventType.SPEED_BUMP), events.map { it.type })
-        assertTrue(events.single().peak > 1.2)
+        assertTrue(events.single().peak > 1.45)
+    }
+
+    @Test
+    fun gentleHeaveIsNotASpeedBump() {
+        drive(20.0, 3.0) { 0.0 }
+        drive(20.0, 3.0) { t -> if (t in 1.0..1.5) 1.7 * sin(2 * PI * (t - 1.0)) else 0.0 }
+        assertTrue(events.isEmpty())
     }
 
     @Test
@@ -239,14 +261,14 @@ class RoadAnalyzerTest {
     @Test
     fun scoreAndQualityThresholds() {
         assertEquals(100, analyzer.score(0.1))
-        assertEquals(100, analyzer.score(0.60))
-        assertEquals(99, analyzer.score(0.61))
+        assertEquals(100, analyzer.score(0.75))
+        assertEquals(99, analyzer.score(0.76))
         assertEquals(0, analyzer.score(5.0))
-        assertEquals(RoadQuality.GOOD, analyzer.quality(0.74))
-        assertEquals(RoadQuality.FAIR, analyzer.quality(0.75))
-        assertEquals(RoadQuality.FAIR, analyzer.quality(1.14))
-        assertEquals(RoadQuality.POOR, analyzer.quality(1.15))
-        assertEquals(RoadQuality.POOR, analyzer.quality(1.74))
-        assertEquals(RoadQuality.BAD, analyzer.quality(1.75))
+        assertEquals(RoadQuality.GOOD, analyzer.quality(0.89))
+        assertEquals(RoadQuality.FAIR, analyzer.quality(0.90))
+        assertEquals(RoadQuality.FAIR, analyzer.quality(1.29))
+        assertEquals(RoadQuality.POOR, analyzer.quality(1.30))
+        assertEquals(RoadQuality.POOR, analyzer.quality(1.89))
+        assertEquals(RoadQuality.BAD, analyzer.quality(1.90))
     }
 }

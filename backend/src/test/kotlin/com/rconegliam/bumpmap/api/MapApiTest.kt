@@ -138,7 +138,7 @@ class MapApiTest {
                         "potholes":2,"speed_bumps":1,"map_quality":"bad","penalty_points":55}
                     """.trimIndent()), segmentProperties)
                     assertEquals(
-                        listOf("good" to 5L, "fair" to 18L, "fair" to 13L),
+                        listOf("good" to 5L, "fair" to 17L, "fair" to 13L),
                         features.subList(1, 4).map {
                             val properties = it.getValue("properties").jsonObject
                             properties.getValue("map_quality").jsonPrimitive.content to
