@@ -108,17 +108,27 @@ internal fun mapFeatures(
     recordingId: UUID,
     sourceId: UUID = recordingId,
 ): List<Feature> {
-    val features = lines.mapIndexedNotNull { index, line ->
-        val feature = runCatching { Feature.fromJson(line) }.getOrNull() ?: return@mapIndexedNotNull null
-        val geometry = feature.geometry()
-        val properties = feature.properties()
-        if (geometry == null || properties == null) return@mapIndexedNotNull null
-        if (geometry !is LineString && geometry !is Point) return@mapIndexedNotNull null
-        val id = UUID.nameUUIDFromBytes("$sourceId/map/$index".encodeToByteArray())
-        val observation = Feature.fromGeometry(geometry, properties, id.toString())
-        observation.addStringProperty("recording_id", recordingId.toString())
-        IndexedValue(index, observation)
-    }.toList()
+    val features = buildList<IndexedValue<Feature>> {
+        val summaryPositions = mutableMapOf<String, Int>()
+        lines.forEachIndexed { lineIndex, line ->
+            val feature = runCatching { Feature.fromJson(line) }.getOrNull() ?: return@forEachIndexed
+            val geometry = feature.geometry()
+            val properties = feature.properties()
+            if (geometry == null || properties == null) return@forEachIndexed
+            if (geometry !is LineString && geometry !is Point) return@forEachIndexed
+            val localId = (geometry as? LineString)?.let {
+                feature.id()?.takeIf { id -> id.startsWith(SUMMARY_SEGMENT_ID_PREFIX) }
+            }
+            // A replacement keeps the first line's observation ID and ordering across retries.
+            val position = localId?.let { summaryPositions.putIfAbsent(it, size) }
+            val index = position?.let { get(it).index } ?: lineIndex
+            val id = UUID.nameUUIDFromBytes("$sourceId/map/$index".encodeToByteArray())
+            val observation = Feature.fromGeometry(geometry, properties, id.toString())
+            observation.addStringProperty("recording_id", recordingId.toString())
+            val row = IndexedValue(index, observation)
+            if (position == null) add(row) else set(position, row)
+        }
+    }
     val segments = features.mapNotNull { (index, feature) ->
         val line = feature.geometry() as? LineString ?: return@mapNotNull null
         // The live recorder already matched obstacles across upload blocks.

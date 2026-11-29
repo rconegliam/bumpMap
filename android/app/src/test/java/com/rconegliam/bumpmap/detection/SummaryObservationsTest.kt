@@ -28,14 +28,35 @@ class SummaryObservationsTest {
     }
 
     @Test
-    fun segmentWaitsForAnEventThatStartedBeforeTheBoundary() {
+    fun pendingSegmentSurvivesInterruptionAndLaterReceivesItsObstacleCount() {
         summaries.addSegment(segment(100L, 200L))
         summaries.advance(eventsResolvedThroughNs = 149L, nextSegmentStartNs = 200L)
-        assertTrue(block.isEmpty())
+        assertTrue(summaries.hasPendingSegments)
+        val pending = mapFeatures(block.asSequence(), recordingId).single()
+        assertEquals(0, pending.getNumberProperty(SPEED_BUMP_COUNT).toInt())
 
         summaries.addEvent(RoadEvent(EventType.SPEED_BUMP, 150L, point, 8.0, 3.0))
         summaries.advance(eventsResolvedThroughNs = 300L, nextSegmentStartNs = 200L)
+        val finished = mapFeatures(block.asSequence(), recordingId)
+        assertEquals(2, finished.size)
+        assertEquals(pending.id(), finished.single { it.geometry() is LineString }.id())
         assertEquals(1, obstacleCount(SPEED_BUMP_COUNT))
+    }
+
+    @Test
+    fun closingBlockWithPendingSegmentKeepsItAvailableToUpload() {
+        summaries.addSegment(segment(100L, 200L))
+        summaries.advance(eventsResolvedThroughNs = 149L, nextSegmentStartNs = 200L)
+        summaries.finishPendingSegments()
+        assertTrue(!summaries.hasPendingSegments)
+        assertEquals(0, obstacleCount(POTHOLE_COUNT))
+
+        block.clear()
+        summaries.addEvent(RoadEvent(EventType.POTHOLE, 250L, point, 8.0, 6.0))
+        summaries.addSegment(segment(200L, 300L))
+        summaries.advance(eventsResolvedThroughNs = 310L, nextSegmentStartNs = 300L)
+        assertEquals(2, block.size)
+        assertEquals(1, obstacleCount(POTHOLE_COUNT))
     }
 
     private fun obstacleCount(kind: String): Int =

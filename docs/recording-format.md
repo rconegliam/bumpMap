@@ -5,9 +5,10 @@ minutes and when recording stops, the phone queues a block of measured road
 segments and detected obstacles. It removes each block after the server confirms
 all its observations. Pending blocks upload when an allowed connection returns.
 
-The phone keeps elapsed times within the local block to associate detections with
-segments. The upload carries segment geometry, roughness, mean speed and obstacle
-counts. Each event contributes its position, type and speed. Blocks of one drive
+The phone uses elapsed times to associate detections with segments across block
+boundaries. It stages measured segments immediately and updates their obstacle
+counts as detections complete. The upload carries segment geometry, roughness,
+mean speed and obstacle counts. Each event contributes its position, type and speed. Blocks of one drive
 share a recording ID and each observation has a stable ID for retries.
 
 ## Legacy CSV (v2)

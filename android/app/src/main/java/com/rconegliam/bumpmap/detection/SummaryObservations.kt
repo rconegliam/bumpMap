@@ -2,11 +2,16 @@ package com.rconegliam.bumpmap.detection
 
 /** Associate obstacles with measured segments before either side depends on an upload block. */
 internal class SummaryObservations(private val write: (String) -> Unit) {
-    private val segments = ArrayDeque<RoadSegment>()
+    private val segments = ArrayDeque<PendingSegment>()
     private val events = mutableListOf<RoadEvent>()
+    private var nextSegmentIndex = 0
+    val hasPendingSegments: Boolean get() = segments.isNotEmpty()
 
     fun addSegment(segment: RoadSegment) {
-        segments.addLast(segment)
+        val pending = PendingSegment(segment, nextSegmentIndex++)
+        if (segments.isEmpty()) matchEvents(pending)
+        write(pending.feature())
+        segments.addLast(pending)
     }
 
     fun addEvent(event: RoadEvent) {
@@ -17,9 +22,8 @@ internal class SummaryObservations(private val write: (String) -> Unit) {
     fun advance(eventsResolvedThroughNs: Long, nextSegmentStartNs: Long) {
         while (true) {
             val segment = segments.firstOrNull() ?: break
-            if (checkNotNull(segment.endNs) > eventsResolvedThroughNs) break
-            segments.removeFirst()
-            writeSegment(segment)
+            if (segment.endNs > eventsResolvedThroughNs) break
+            finishSegment(segments.removeFirst())
         }
         if (events.isNotEmpty()) {
             val oldestNeeded = segments.firstOrNull()?.startNs ?: nextSegmentStartNs
@@ -27,21 +31,34 @@ internal class SummaryObservations(private val write: (String) -> Unit) {
         }
     }
 
-    private fun writeSegment(segment: RoadSegment) {
-        val interval = checkNotNull(segment.startNs)..checkNotNull(segment.endNs)
-        var potholes = 0
-        var speedBumps = 0
+    fun finishPendingSegments() {
+        while (segments.isNotEmpty()) finishSegment(segments.removeFirst())
+    }
+
+    private fun finishSegment(segment: PendingSegment) {
+        // Append a replacement for the same measurement so a process exit can still recover it.
+        if (matchEvents(segment)) write(segment.feature())
+    }
+
+    private fun matchEvents(segment: PendingSegment): Boolean =
         events.removeAll { event ->
-            val matched = event.tNs in interval &&
-                Geo.distanceToPath(event.position, segment.points) < MAX_EVENT_DISTANCE_METERS
+            val matched = event.tNs in segment.startNs..segment.endNs &&
+                Geo.distanceToPath(event.position, segment.measurement.points) < MAX_EVENT_DISTANCE_METERS
             if (matched) {
                 when (event.type) {
-                    EventType.POTHOLE -> potholes++
-                    EventType.SPEED_BUMP -> speedBumps++
+                    EventType.POTHOLE -> segment.potholes++
+                    EventType.SPEED_BUMP -> segment.speedBumps++
                 }
             }
             matched
         }
-        write(GeoJson.feature(segment, potholes, speedBumps))
+
+    private class PendingSegment(val measurement: RoadSegment, val index: Int) {
+        val startNs = checkNotNull(measurement.startNs)
+        val endNs = checkNotNull(measurement.endNs)
+        var potholes = 0
+        var speedBumps = 0
+
+        fun feature() = GeoJson.summarySegment(measurement, index, potholes, speedBumps)
     }
 }

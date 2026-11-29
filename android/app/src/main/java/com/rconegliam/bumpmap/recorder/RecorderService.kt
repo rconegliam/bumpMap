@@ -56,6 +56,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         private const val GPS_INTERVAL_MS = 1_000L
         private const val PUBLISH_INTERVAL_MS = 1_000L
         private const val SUMMARY_INTERVAL_MS = 5 * 60_000L
+        private const val SUMMARY_CLOSE_GRACE_MS = 1_000L
         private const val WAKE_LOCK_TIMEOUT_MS = SUMMARY_INTERVAL_MS + 60_000L
         private const val GRAVITY_LOW_PASS = 0.9f
 
@@ -89,6 +90,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private var detectionWriter: BufferedWriter? = null
     private var analyzer: RoadAnalyzer? = null
     private lateinit var observations: SummaryObservations
+    private var closingSummary = false
     private var potholes = 0
     private var speedBumps = 0
     private var lastSegment: RoadSegment? = null
@@ -100,14 +102,16 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private var speedKmh: Float? = null
     private var accuracyM: Float? = null
 
-    private val checkpoint = object : Runnable {
-        override fun run() {
-            if (analyzer == null) return
-            worker.postDelayed(this, SUMMARY_INTERVAL_MS)
-            wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
-            finishSummary()
-        }
+    private val checkpoint = Runnable {
+        val activeAnalyzer = analyzer ?: return@Runnable
+        wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+        activeAnalyzer.flushSegment()
+        closingSummary = true
+        worker.postDelayed(checkpointDeadline, SUMMARY_CLOSE_GRACE_MS)
+        advanceObservations(activeAnalyzer)
     }
+
+    private val checkpointDeadline = Runnable { completeCheckpoint() }
 
     private val publisher = object : Runnable {
         override fun run() {
@@ -165,7 +169,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             resetCounters(gravitySensor != null)
             observations = SummaryObservations(::writeDetection)
             analyzer = RoadAnalyzer(onSegment = ::onSegment, onEvent = ::onEvent)
-            worker.postDelayed(checkpoint, SUMMARY_INTERVAL_MS)
+            scheduleCheckpoint()
             worker.postDelayed(publisher, PUBLISH_INTERVAL_MS)
         }
         listOfNotNull(accelerometer, gravitySensor).forEach { sensor ->
@@ -202,8 +206,12 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         locationManager.removeUpdates(this)
         worker.post {
             worker.removeCallbacks(checkpoint)
+            worker.removeCallbacks(checkpointDeadline)
             worker.removeCallbacks(publisher)
-            finishSummary(stopping = true)
+            closingSummary = false
+            analyzer?.flushSegment()
+            observations.finishPendingSegments()
+            finishSummary()
             analyzer = null
             wakeLock?.takeIf { it.isHeld }?.release()
             wakeLock = null
@@ -328,14 +336,21 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
 
     private fun advanceObservations(activeAnalyzer: RoadAnalyzer) {
         observations.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
+        if (closingSummary && !observations.hasPendingSegments) completeCheckpoint()
     }
 
-    private fun finishSummary(stopping: Boolean = false) {
-        analyzer?.let {
-            it.flushSegment()
-            if (stopping) observations.advance(Long.MAX_VALUE, Long.MAX_VALUE)
-            else advanceObservations(it)
-        }
+    private fun scheduleCheckpoint() =
+        worker.postDelayed(checkpoint, SUMMARY_INTERVAL_MS - SUMMARY_CLOSE_GRACE_MS)
+
+    private fun completeCheckpoint() {
+        closingSummary = false
+        worker.removeCallbacks(checkpointDeadline)
+        observations.finishPendingSegments()
+        finishSummary()
+        if (analyzer != null) scheduleCheckpoint()
+    }
+
+    private fun finishSummary() {
         runCatching { detectionWriter?.close() }
         detectionWriter = null
         summaryFile?.let { file ->
