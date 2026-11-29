@@ -1,21 +1,29 @@
 package com.rconegliam.bumpmap.api
 
+import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import java.util.UUID
+import java.util.zip.GZIPInputStream
+import javax.sql.DataSource
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonPrimitive
 
 class PublicMapApiTest {
     @Test
@@ -37,14 +45,20 @@ class PublicMapApiTest {
                 ),
             )
         }
-        val independentEvent = Observation(
+        fun obstacle(lon: Double, lat: Double, type: String, trip: Int) = Observation(
             type = "Feature",
             id = UUID.randomUUID().toString(),
-            geometry = Json.decodeFromString("""{"type":"Point","coordinates":[0.1103,0.1101]}"""),
+            geometry = Json.decodeFromString("""{"type":"Point","coordinates":[$lon,$lat]}"""),
             properties = ObservationProperties(
-                kind = "event", speedKmh = 22.0, eventType = "speed_bump", peak = 3.5,
-                recordingId = recordings[0].toString(),
+                kind = "event", speedKmh = 22.0, eventType = type, peak = 3.5,
+                recordingId = recordings[trip].toString(),
             ),
+        )
+        val events = listOf(
+            obstacle(0.10020, 0.1001, "pothole", 0),
+            obstacle(0.10022, 0.1001, "pothole", 1),
+            obstacle(0.10065, 0.1001, "pothole", 1),
+            obstacle(0.11030, 0.1101, "speed_bump", 0),
         )
         databasePool(System.getenv()).use { pool ->
             migrate(pool)
@@ -102,27 +116,57 @@ class PublicMapApiTest {
                         }
                     }
                     assertEquals(HttpStatusCode.Forbidden, publish(trips[0], tokens[1]))
-                    assertEquals(HttpStatusCode.OK, publish(independentEvent, tokens[0]))
+                    val detailedPath = "/v1/public/map/observations?bbox=0.09,0.09,0.12,0.12"
+                    // A count from an older recording is usable, but it cannot locate an obstacle.
+                    val oldPage = Json.decodeFromString<MapObservationPage>(client.get(detailedPath).bodyAsText())
+                    assertEquals(1, oldPage.features.single().properties.potholes)
+                    for (event in events) {
+                        val installation = recordings.indexOf(UUID.fromString(event.properties.recordingId))
+                        repeat(2) { assertEquals(HttpStatusCode.OK, publish(event, tokens[installation])) }
+                    }
                     assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/observations?bbox=0,0,1,1") {
                         bearerAuth(tokens[0])
                     }.status)
-                    val map = client.get("/v1/public/map/observations?bbox=0,0,0.2,0.2")
+                    val map = client.get(detailedPath)
                     assertEquals(HttpStatusCode.OK, map.status)
+                    assertEquals("public, max-age=20", map.headers["Cache-Control"])
+                    assertEquals("Accept-Encoding", map.headers["Vary"])
                     val page = Json.decodeFromString<MapObservationPage>(map.bodyAsText())
+                    val compressed = client.get(detailedPath) { header(HttpHeaders.AcceptEncoding, "gzip") }
+                    assertEquals("gzip", compressed.headers[HttpHeaders.ContentEncoding])
+                    val decoded = GZIPInputStream(compressed.body<ByteArray>().inputStream()).bufferedReader().use {
+                        it.readText()
+                    }
+                    assertEquals(page, Json.decodeFromString<MapObservationPage>(decoded))
                     val segment = page.features.single { it.properties.kind == "segment" }
                     assertEquals(30.0, segment.properties.speedKmh)
-                    assertEquals(1, segment.properties.potholes)
+                    assertEquals(2, segment.properties.potholes)
+                    assertEquals(2, segment.properties.passages)
                     assertEquals("fair", segment.properties.mapQuality)
                     assertEquals(
                         Json.decodeFromString<Geometry>("""{"type":"LineString","coordinates":[[0.1,0.1],[0.101,0.1]]}"""),
                         segment.geometry,
                     )
                     val obstacles = page.features.filter { it.properties.kind == "event" }
-                    assertEquals(2, obstacles.size)
-                    assertEquals(setOf("pothole", "speed_bump"), obstacles.map { it.properties.eventType }.toSet())
-                    assertTrue(obstacles.none { it.geometry == independentEvent.geometry })
+                    assertEquals(3, obstacles.size)
+                    val potholes = obstacles.filter { it.properties.eventType == "pothole" }
+                        .sortedBy { it.geometry.coordinates[0].jsonPrimitive.double }
+                    val bump = obstacles.single { it.properties.eventType == "speed_bump" }
+                    for ((marker, measured) in (potholes + bump).zip(listOf(events[0], events[2], events[3]))) {
+                        val (lon, lat) = marker.geometry.coordinates.map { it.jsonPrimitive.double }
+                        val (measuredLon, measuredLat) = measured.geometry.coordinates.map { it.jsonPrimitive.double }
+                        assertTrue(abs(lon - measuredLon) <= 0.00003, "Projected longitude for ${marker.id}")
+                        assertEquals(measuredLat - 0.0001, lat, absoluteTolerance = 0.000001)
+                    }
+                    val overview = client.get("/v1/public/map/observations?bbox=0,0,0.2,0.2")
+                    val overviewPage = Json.decodeFromString<MapObservationPage>(overview.bodyAsText())
+                    assertEquals(1, overviewPage.features.count { it.properties.eventType == "pothole" })
+                    assertEquals(1, overviewPage.features.count { it.properties.eventType == "speed_bump" })
                     assertFalse(map.bodyAsText().contains("recording_id"))
-                    assertTrue((trips + independentEvent).none { trip -> page.features.any { it.id == trip.id } })
+                    assertTrue((trips + events).none { trip -> page.features.any { it.id == trip.id } })
+                    deleteObservation(pool, events[2].id)
+                    val afterDeletion = Json.decodeFromString<MapObservationPage>(client.get(detailedPath).bodyAsText())
+                    assertEquals(1, afterDeletion.features.count { it.properties.eventType == "pothole" })
                     assertEquals(HttpStatusCode.OK, client.get("/v1/public/map/statistics?level=city").status)
                     assertEquals(HttpStatusCode.OK, client.get("/v1/public/map/route/config").status)
                 }
@@ -134,7 +178,7 @@ class PublicMapApiTest {
                             it.executeUpdate()
                         }
                     }
-                    for (trip in trips + independentEvent) {
+                    for (trip in trips + events) {
                         connection.prepareStatement("DELETE FROM road_observations WHERE id = ?").use {
                             it.setObject(1, UUID.fromString(trip.id))
                             it.executeUpdate()
@@ -152,6 +196,15 @@ class PublicMapApiTest {
                         it.executeUpdate()
                     }
                 }
+            }
+        }
+    }
+
+    private fun deleteObservation(pool: DataSource, id: String) {
+        pool.connection.use { connection ->
+            connection.prepareStatement("DELETE FROM road_observations WHERE id = ?").use {
+                it.setObject(1, UUID.fromString(id))
+                it.executeUpdate()
             }
         }
     }

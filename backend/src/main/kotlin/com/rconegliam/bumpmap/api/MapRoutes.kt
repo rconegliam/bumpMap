@@ -77,6 +77,7 @@ internal data class MapProperties(
     @SerialName("speed_bumps") val speedBumps: Int? = null,
     @SerialName("map_quality") val mapQuality: String? = null,
     @SerialName("penalty_points") val penaltyPoints: Long? = null,
+    val passages: Int? = null,
 )
 
 private fun mapObservation(feature: Observation): MapObservation {

@@ -35,20 +35,29 @@ coordinates and no trip metadata.
 ## Pilot map
 
 The site and current Android app use `/v1/public/map` without a read token.
-The map uses the geometry of the nearest road in the pilot OpenStreetMap snapshot
-when the segment midpoint is within 35 metres. It averages speed and penalty
-and totals obstacles across passages on each road way. Obstacle markers represent
-the approximate location on the way. Segments outside the road snapshot or
-without a match can still count in administrative statistics.
+PostGIS builds the map summaries when observations arrive and backfills existing
+observations during migration. It matches segment midpoints and obstacle
+positions to the nearest way in the pilot OpenStreetMap snapshot within 35 metres.
+Each way has an average speed and penalty. Repeated detections of the same type
+within 10 metres along a way are grouped and the displayed position is rounded to
+5 metres along that way. Stored segment counts can supplement the obstacle
+totals when detections are unavailable.
+
+When either side of the requested bounding box spans more than 0.045 degrees,
+the map serves simplified lines and groups markers of the same type within
+120-metre sections of each way. Segments without a road match can still count in
+administrative statistics.
 
 The public map endpoint returns an `application/geo+json` FeatureCollection with the
-same bounding box and `after` pagination rules as the legacy endpoint.
+same bounding box and `after` pagination rules as the legacy endpoint. It
+supports gzip and results that fit on a single page can be cached for 20 seconds.
 `next_cursor` is present only when there is another page.
 Features have `type`, `id`, `geometry`, and `properties` without
-`recording_id`. Each feature's properties include `kind` and the way's mean `speed_kmh`.
+`recording_id`. Each feature's properties include `kind` and mean `speed_kmh`.
 Scored segments have `potholes`,
 `speed_bumps`, `map_quality` (`good`, `fair`, `poor`, or `bad`), and
-`penalty_points` (integer). Obstacle markers have `type`.
+`penalty_points` (integer) plus `passages` (distinct recordings on the way).
+Obstacle markers have `type`.
 Map penalties use the current Android pavement calibration from `roughness`
 (0.6 to 2.5), falling back to the stored `score` when roughness is absent.
 The legacy `/v1/map` endpoints remain available with `BUMPMAP_MAP_READ_TOKEN`

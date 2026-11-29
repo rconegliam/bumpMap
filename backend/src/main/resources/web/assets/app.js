@@ -119,14 +119,14 @@ function viewportBox() {
     return { bbox: box.join(",") };
 }
 
-async function getPage(bbox, after, signal) {
+async function getPage(bbox, after, signal, forceRefresh) {
     const params = new URLSearchParams({ bbox });
     if (after) params.set("after", after);
     let response;
     try {
         response = await fetch(`/v1/public/map/observations?${params}`, {
             headers: { Accept: "application/geo+json, application/json" },
-            cache: "no-store",
+            cache: forceRefresh ? "reload" : "default",
             credentials: "omit",
             redirect: "error",
             signal,
@@ -162,7 +162,7 @@ function clearMap() {
     map?.getSource(source)?.setData(collection([]));
 }
 
-async function loadViewport() {
+async function loadViewport(forceRefresh = false) {
     cancelRequest();
     if (!mapReady || activeView !== "map") return;
     const { bbox, error } = viewportBox();
@@ -178,7 +178,7 @@ async function loadViewport() {
     showStatus("loading");
     try {
         for (let i = 0; i < maxPages; i++) {
-            const page = await getPage(bbox, after, request.signal);
+            const page = await getPage(bbox, after, request.signal, forceRefresh);
             if (pending !== request) return;
             for (const entry of page.features) {
                 const feature = parseFeature(entry);
@@ -378,8 +378,7 @@ refresh.addEventListener("click", () => {
         statistics.refresh();
         return;
     }
-    clearMap();
-    loadViewport();
+    loadViewport(true);
 });
 speedToggle.addEventListener("change", updateLayers);
 for (const control of filters) {
