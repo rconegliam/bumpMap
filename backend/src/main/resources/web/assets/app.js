@@ -189,6 +189,7 @@ async function loadViewport(forceRefresh = false) {
             if (cursors.has(after)) throw new Error("malformed");
             cursors.add(after);
         }
+        popup?.remove();
         map.getSource(source).setData(collection([...features.values()]));
         showStatus(after ? "limited" : features.size ? "loaded" : "empty");
     } catch (error) {
