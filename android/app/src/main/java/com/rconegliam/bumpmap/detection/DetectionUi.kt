@@ -22,8 +22,8 @@ val RoadQuality.color: Int
 
 val EventType.labelRes: Int
     @StringRes get() = when (this) {
-        EventType.POTHOLE -> R.string.mark_pothole
-        EventType.SPEED_BUMP -> R.string.mark_bump
+        EventType.POTHOLE -> R.string.event_pothole
+        EventType.SPEED_BUMP -> R.string.event_bump
     }
 
 val EventType.color: Int

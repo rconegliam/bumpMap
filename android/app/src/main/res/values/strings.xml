@@ -33,6 +33,8 @@
     <string name="record_quality_waiting">Road quality: drive above 12 km/h…</string>
     <string name="record_potholes">Potholes detected: %1$d</string>
     <string name="record_bumps">Speed bumps detected: %1$d</string>
+    <string name="event_pothole">Pothole</string>
+    <string name="event_bump">Speed bump</string>
     <string name="quality_good">Good</string>
     <string name="quality_fair">Fair</string>
     <string name="quality_poor">Poor</string>

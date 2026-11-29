@@ -33,6 +33,8 @@
     <string name="record_quality_waiting">Qualidade da rua: dirija acima de 12 km/h…</string>
     <string name="record_potholes">Buracos detectados: %1$d</string>
     <string name="record_bumps">Lombadas detectadas: %1$d</string>
+    <string name="event_pothole">Buraco</string>
+    <string name="event_bump">Lombada</string>
     <string name="quality_good">Boa</string>
     <string name="quality_fair">Regular</string>
     <string name="quality_poor">Ruim</string>
