@@ -45,20 +45,23 @@ class PublicMapApiTest {
                 ),
             )
         }
-        fun obstacle(lon: Double, lat: Double, type: String, trip: Int) = Observation(
+        fun obstacle(lon: Double, lat: Double, type: String, recording: UUID) = Observation(
             type = "Feature",
             id = UUID.randomUUID().toString(),
             geometry = Json.decodeFromString("""{"type":"Point","coordinates":[$lon,$lat]}"""),
             properties = ObservationProperties(
                 kind = "event", speedKmh = 22.0, eventType = type, peak = 3.5,
-                recordingId = recordings[trip].toString(),
+                recordingId = recording.toString(),
             ),
         )
         val events = listOf(
-            obstacle(0.10020, 0.1001, "pothole", 0),
-            obstacle(0.10022, 0.1001, "pothole", 1),
-            obstacle(0.10065, 0.1001, "pothole", 1),
-            obstacle(0.11030, 0.1101, "speed_bump", 0),
+            obstacle(0.10020, 0.1001, "pothole", recordings[0]),
+            obstacle(0.10022, 0.1001, "pothole", recordings[1]),
+            // The next two are about 8 m apart, but the last is >10 m from the first.
+            obstacle(0.10027, 0.1001, "pothole", UUID.randomUUID()),
+            obstacle(0.10034, 0.1001, "pothole", recordings[1]),
+            obstacle(0.10065, 0.1001, "pothole", recordings[1]),
+            obstacle(0.11030, 0.1101, "speed_bump", recordings[0]),
         )
         databasePool(System.getenv()).use { pool ->
             migrate(pool)
@@ -122,7 +125,8 @@ class PublicMapApiTest {
                     assertEquals(1, oldPage.features.single().properties.potholes)
                     for (event in events) {
                         val installation = recordings.indexOf(UUID.fromString(event.properties.recordingId))
-                        repeat(2) { assertEquals(HttpStatusCode.OK, publish(event, tokens[installation])) }
+                        val token = tokens.getOrNull(installation) ?: "legacy-test-token"
+                        repeat(2) { assertEquals(HttpStatusCode.OK, publish(event, token)) }
                     }
                     assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/observations?bbox=0,0,1,1") {
                         bearerAuth(tokens[0])
@@ -140,19 +144,19 @@ class PublicMapApiTest {
                     assertEquals(page, Json.decodeFromString<MapObservationPage>(decoded))
                     val segment = page.features.single { it.properties.kind == "segment" }
                     assertEquals(30.0, segment.properties.speedKmh)
-                    assertEquals(2, segment.properties.potholes)
-                    assertEquals(2, segment.properties.passages)
+                    assertEquals(3, segment.properties.potholes)
+                    assertEquals(3, segment.properties.passages)
                     assertEquals("fair", segment.properties.mapQuality)
                     assertEquals(
                         Json.decodeFromString<Geometry>("""{"type":"LineString","coordinates":[[0.1,0.1],[0.101,0.1]]}"""),
                         segment.geometry,
                     )
                     val obstacles = page.features.filter { it.properties.kind == "event" }
-                    assertEquals(3, obstacles.size)
+                    assertEquals(4, obstacles.size)
                     val potholes = obstacles.filter { it.properties.eventType == "pothole" }
                         .sortedBy { it.geometry.coordinates[0].jsonPrimitive.double }
                     val bump = obstacles.single { it.properties.eventType == "speed_bump" }
-                    for ((marker, measured) in (potholes + bump).zip(listOf(events[0], events[2], events[3]))) {
+                    for ((marker, measured) in (potholes + bump).zip(listOf(events[1], events[3], events[4], events[5]))) {
                         val (lon, lat) = marker.geometry.coordinates.map { it.jsonPrimitive.double }
                         val (measuredLon, measuredLat) = measured.geometry.coordinates.map { it.jsonPrimitive.double }
                         assertTrue(abs(lon - measuredLon) <= 0.00003, "Projected longitude for ${marker.id}")
@@ -164,9 +168,9 @@ class PublicMapApiTest {
                     assertEquals(1, overviewPage.features.count { it.properties.eventType == "speed_bump" })
                     assertFalse(map.bodyAsText().contains("recording_id"))
                     assertTrue((trips + events).none { trip -> page.features.any { it.id == trip.id } })
-                    deleteObservation(pool, events[2].id)
+                    deleteObservation(pool, events[4].id)
                     val afterDeletion = Json.decodeFromString<MapObservationPage>(client.get(detailedPath).bodyAsText())
-                    assertEquals(1, afterDeletion.features.count { it.properties.eventType == "pothole" })
+                    assertEquals(2, afterDeletion.features.count { it.properties.eventType == "pothole" })
                     assertEquals(HttpStatusCode.OK, client.get("/v1/public/map/statistics?level=city").status)
                     assertEquals(HttpStatusCode.OK, client.get("/v1/public/map/route/config").status)
                 }
@@ -194,6 +198,28 @@ class PublicMapApiTest {
                         it.setString(1, road)
                         it.setString(2, "$road-events")
                         it.executeUpdate()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun distancesOnABendUseTheLengthOfEachLeg() {
+        databasePool(System.getenv()).use { pool ->
+            migrate(pool)
+            pool.connection.use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.executeQuery(
+                        """
+                        WITH road AS (SELECT 'SRID=4326;LINESTRING(0 60,0.001 60,0.001 60.01)'::geography AS way)
+                        SELECT abs(bumpmap_event_position_m(way, 'SRID=4326;POINT(0.00022 60)'::geography)
+                               - bumpmap_event_position_m(way, 'SRID=4326;POINT(0.0001 60)'::geography))
+                        FROM road
+                        """.trimIndent(),
+                    ).use { result ->
+                        assertTrue(result.next())
+                        assertEquals(6.7, result.getDouble(1), absoluteTolerance = 0.1)
                     }
                 }
             }

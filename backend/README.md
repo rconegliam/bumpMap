@@ -38,9 +38,9 @@ The site and current Android app use `/v1/public/map` without a read token.
 PostGIS builds the map summaries when observations arrive and backfills existing
 observations during migration. It matches segment midpoints and obstacle
 positions to the nearest way in the pilot OpenStreetMap snapshot within 35 metres.
-Each way has an average speed and penalty. Repeated detections of the same type
-within 10 metres along a way are grouped and the displayed position is rounded to
-5 metres along that way. Stored segment counts can supplement the obstacle
+Each way has an average speed and penalty. Detections of the same type are
+grouped within a span of at most 10 metres along a way. The displayed position
+is rounded to 5 metres along that way. Stored segment counts can supplement the obstacle
 totals when detections are unavailable.
 
 When either side of the requested bounding box spans more than 0.045 degrees,
@@ -56,7 +56,8 @@ Features have `type`, `id`, `geometry`, and `properties` without
 `recording_id`. Each feature's properties include `kind` and mean `speed_kmh`.
 Scored segments have `potholes`,
 `speed_bumps`, `map_quality` (`good`, `fair`, `poor`, or `bad`), and
-`penalty_points` (integer) plus `passages` (distinct recordings on the way).
+`penalty_points` (integer) plus `passages` (distinct recordings that contributed
+a segment or an obstacle on the way).
 Obstacle markers have `type`.
 Map penalties use the current Android pavement calibration from `roughness`
 (0.6 to 2.5), falling back to the stored `score` when roughness is absent.
