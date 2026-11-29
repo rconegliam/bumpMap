@@ -18,6 +18,7 @@ dependencies {
     implementation("com.zaxxer:HikariCP:6.3.3")
     implementation("org.postgresql:postgresql:42.7.11")
     implementation("org.flywaydb:flyway-database-postgresql:$flywayVersion")
+    implementation("software.amazon.awssdk:s3:2.31.78")
     runtimeOnly("ch.qos.logback:logback-classic:1.5.32")
 
     testImplementation(kotlin("test-junit"))

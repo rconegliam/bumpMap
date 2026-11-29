@@ -19,6 +19,14 @@ private const val MAX_VIEWPORT_PAGES = 4
 internal data class PilotViewport(val features: List<Feature>, val hasMore: Boolean)
 
 internal object PilotMapApi {
+    fun objectArchiveStatus(): Int = connection("/v2/recordings/config").run {
+        try {
+            responseCode
+        } finally {
+            disconnect()
+        }
+    }
+
     fun registerInstallation(
         installationId: String,
         token: String,
@@ -43,9 +51,11 @@ internal object PilotMapApi {
         features: List<Feature>,
         token: String,
         baseUrl: String = BuildConfig.API_BASE_URL,
+        recordingName: String? = null,
     ): Int {
         val body = FeatureCollection.fromFeatures(features).toJson().encodeToByteArray()
-        return connection(OBSERVATIONS, token, baseUrl).run {
+        val path = recordingName?.let { "$OBSERVATIONS?recording_name=$it" } ?: OBSERVATIONS
+        return connection(path, token, baseUrl).run {
             try {
                 requestMethod = "POST"
                 doOutput = true

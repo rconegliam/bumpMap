@@ -17,22 +17,32 @@ import javax.sql.DataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 internal class PublicReads {
+    private val requests = Semaphore(256)
     private val queries = Semaphore(2)
 
     suspend fun <T : Any> run(call: ApplicationCall, query: () -> T): T? {
-        if (!queries.tryAcquire()) {
-            call.response.header(HttpHeaders.RetryAfter, "2")
-            call.respond(HttpStatusCode.TooManyRequests, ApiError("map_busy"))
-            return null
+        if (requests.tryAcquire()) {
+            var acquired = false
+            try {
+                // Leave database connections free for ingestion and allow short read bursts to queue.
+                val ready = withTimeoutOrNull(2_000) {
+                    queries.acquire()
+                    acquired = true
+                    true
+                }
+                if (ready == true) return withContext(Dispatchers.IO) { query() }
+            } finally {
+                if (acquired) queries.release()
+                requests.release()
+            }
         }
-        return try {
-            withContext(Dispatchers.IO) { query() }
-        } finally {
-            queries.release()
-        }
+        call.response.header(HttpHeaders.RetryAfter, "2")
+        call.respond(HttpStatusCode.TooManyRequests, ApiError("map_busy"))
+        return null
     }
 
     suspend inline fun <reified T : Any> respond(call: ApplicationCall, noinline query: () -> T) {

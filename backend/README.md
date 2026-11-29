@@ -1,7 +1,7 @@
 # BumpMap API pilot
 
-This Ktor service stores road observations and Android recording archives
-in PostgreSQL with PostGIS. The website and current Android client read the public map without credentials.
+This Ktor service stores road observations in PostgreSQL with PostGIS. It can archive original Android
+recordings in a private S3-compatible bucket. The website and current Android client read the public map without credentials.
 
 | Method | Path | Result |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ in PostgreSQL with PostGIS. The website and current Android client read the publ
 | GET | `/v1/public/map/statistics?level=city&sort=coverage&limit=20&offset=0` | Returns statistics or ranked results for measured cities, states, countries or streets |
 | GET | `/v1/public/map/route?from=lon,lat&to=lon,lat` | Calculates a car route between two points in the pilot area |
 | GET | `/v1/public/map/route/config` | Reports whether routing is enabled and whether the provider is external |
+| GET | `/v2/recordings/config` | Returns 204 when the object archive is configured, or 404 for the PostgreSQL upload flow |
 | PUT | `/v1/recordings/{id}/{kind}/{number}?parts=…&name=…` | Saves one part of an original recording file and returns 204 |
 
 Read access to `/v1/observations` requires the legacy operator credential `BUMPMAP_API_TOKEN`.
@@ -109,7 +110,7 @@ part count, and zero-based part number. Parts are 512 KiB except for the last.
 An empty file is one empty part. A repeated identical part returns 204, while a
 changed part or file description returns 409. Upload parts in order. If earlier
 parts are missing, HTTP 412 tells the client to restart from part zero.
-The archive has its own storage quota of 512 MiB by default, configurable with
+The PostgreSQL archive has its own storage quota of 512 MiB by default, configurable with
 `BUMPMAP_ARCHIVE_MAX_BYTES`. The quota includes a 4 KiB allowance per part.
 HTTP 507 means new parts no longer fit. Identical retries still return 204,
 and deleting archive files in PostgreSQL releases their charges.
@@ -119,10 +120,24 @@ To reconstruct a file, read the matching `recording_file_parts.contents` bytes
 in `part_number` order and concatenate them. The archive has no HTTP download
 route. Its NDJSON files are separate from the shared road-observation endpoint.
 
-After archiving a recording, Android publishes its measured sections and events
-to the observation API. Sections include the mean measured speed in km/h and
-separate pothole and speed bump counts. Installation credentials can publish
-observations only for recordings with an uploaded NDJSON file.
+With a bucket configured, Android 0.2.2 and later publish sections and events
+to `POST /v1/observations?recording_name=…` before archiving the files with
+`storage=object` on each part upload. Both operations use the installation
+credential and verify that the recording ID belongs to it. Sections include
+the mean measured speed in km/h and separate pothole and speed bump counts.
+Published observations remain visible while Android retries failed archive uploads.
+Older clients and deployments without a bucket use the PostgreSQL archive and
+publish after the NDJSON upload completes.
+
+To enable object storage, set `BUMPMAP_BUCKET_ENDPOINT`, `BUMPMAP_BUCKET_NAME`,
+`BUMPMAP_BUCKET_ACCESS_KEY`, `BUMPMAP_BUCKET_SECRET_KEY` and `BUMPMAP_BUCKET_REGION`.
+For a Railway bucket, use references to its `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`,
+`SECRET_ACCESS_KEY` and `REGION` variables. Set `BUMPMAP_BUCKET_PATH_STYLE=true`
+for providers that require path-style requests. Object parts use the key
+`recordings-v2/{id}/{kind}/{number}`. Concatenate them in numeric order to
+reconstruct the file. The API checks for expired parts daily and deletes those
+older than 30 days. Existing PostgreSQL archives and map observations are
+outside that retention job.
 
 ## Local verification
 

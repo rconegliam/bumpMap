@@ -27,6 +27,8 @@ class RecordingArchiverTest {
         val parts = mutableMapOf<String, MutableMap<Int, ByteArray>>()
         val observations = mutableMapOf<String, String>()
         val putRequests = mutableListOf<String>()
+        val objectRequests = mutableListOf<String>()
+        val publishedNames = mutableListOf<String?>()
         val registrations = mutableListOf<String>()
         var registerStatus: () -> Int = { 204 }
         var putStatus: ((String, Int) -> Int?) = { _, _ -> null }
@@ -37,9 +39,12 @@ class RecordingArchiverTest {
             return registerStatus()
         }
 
-        override fun putPart(id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray): Int {
+        override fun putPart(
+            id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray, useObjectStorage: Boolean,
+        ): Int {
             val key = "$id/$kind/$name/$parts"
             putRequests += "$kind:$number"
+            if (useObjectStorage) objectRequests += "$kind:$number"
             putStatus(kind, number)?.let { return it }
             val stored = this.parts.getOrPut(key) { mutableMapOf() }
             if ((0 until number).any { it !in stored }) return 412
@@ -48,7 +53,8 @@ class RecordingArchiverTest {
             return 204
         }
 
-        override fun publish(features: List<Feature>): Int {
+        override fun publish(features: List<Feature>, recordingName: String?): Int {
+            publishedNames += recordingName
             publishStatus(features)?.let { return it }
             if (features.any { observations[it.id()]?.let { old -> old != it.toJson() } == true }) return 409
             features.forEach { observations[it.id()!!] = it.toJson() }
@@ -111,6 +117,27 @@ class RecordingArchiverTest {
         server.publishStatus = { null }
         assertEquals(ArchiveOutcome.SUCCESS, archiver().run(files))
         assertFalse(files.any { it.exists() })
+    }
+
+    @Test
+    fun publishesEveryWaitingTripBeforeObjectUploadsAndResumesAfterAnOutage() {
+        val first = recording("bumpmap_20261128_100000")
+        val second = recording("bumpmap_20261128_110000")
+        val archiver = RecordingArchiver(server, checkpoints, INSTALLATION, useObjectStorage = true)
+        server.putStatus = { _, _ ->
+            assertEquals(6, server.observations.size)
+            503
+        }
+
+        assertEquals(ArchiveOutcome.RETRY, archiver.run(first + second))
+        assertEquals(listOf(first[1].name, second[1].name), server.publishedNames)
+        assertEquals(listOf("csv:0"), server.objectRequests)
+        assertTrue((first + second).all { it.exists() })
+
+        server.putStatus = { _, _ -> null }
+        assertEquals(ArchiveOutcome.SUCCESS, archiver.run(first + second))
+        assertEquals(6, server.observations.size)
+        assertFalse((first + second).any { it.exists() })
     }
 
     @Test
@@ -183,8 +210,9 @@ class RecordingArchiverTest {
         server.putStatus = { _, _ -> null }
         val fullId = id("bumpmap_20261128_100000")
         val api = object : ArchiveApi by server {
-            override fun putPart(id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray) =
-                if (id == fullId) 507 else server.putPart(id, kind, number, parts, name, bytes)
+            override fun putPart(
+                id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray, useObjectStorage: Boolean,
+            ) = if (id == fullId) 507 else server.putPart(id, kind, number, parts, name, bytes, useObjectStorage)
         }
 
         assertEquals(ArchiveOutcome.ARCHIVE_FULL, RecordingArchiver(api, checkpoints, INSTALLATION).run(full + ok))

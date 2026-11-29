@@ -7,6 +7,8 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.rconegliam.bumpmap.recorder.RecordingStore
 import org.maplibre.geojson.Feature
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.util.UUID
 
 internal const val SYNC_OUTCOME = "recording-sync-outcome"
@@ -21,12 +23,23 @@ internal class RecordingUploadWorker(context: Context, parameters: WorkerParamet
         }
         val installationId = RecordingSync.installationId(applicationContext)
         val token = RecordingSync.enrollmentToken(applicationContext)
+        val archiveStatus = try {
+            PilotMapApi.objectArchiveStatus()
+        } catch (_: IOException) {
+            return Result.retry()
+        }
+        val useObjectStorage = when (archiveStatus) {
+            HttpURLConnection.HTTP_NO_CONTENT -> true
+            HttpURLConnection.HTTP_NOT_FOUND -> false
+            else -> return Result.retry()
+        }
         val archiver = RecordingArchiver(
             api = HttpArchiveApi(token),
             checkpoints = PreferenceCheckpoints(RecordingSync.checkpoints(applicationContext)),
             installationId = installationId,
             isCancelled = { isStopped },
             onPublished = RecordingSync::notifyPublished,
+            useObjectStorage = useObjectStorage,
         )
         val outcome = archiver.run(files)
         RecordingSync.notifyPendingChanged()
@@ -44,10 +57,15 @@ private class HttpArchiveApi(private val token: String) : ArchiveApi {
     override fun registerInstallation(installationId: String): Int =
         PilotMapApi.registerInstallation(installationId, token)
 
-    override fun putPart(id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray): Int =
-        PilotMapApi.putPart("/v1/recordings/$id/$kind/$number?parts=$parts&name=$name", bytes, token)
+    override fun putPart(
+        id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray, useObjectStorage: Boolean,
+    ): Int {
+        val storage = if (useObjectStorage) "&storage=object" else ""
+        return PilotMapApi.putPart("/v1/recordings/$id/$kind/$number?parts=$parts&name=$name$storage", bytes, token)
+    }
 
-    override fun publish(features: List<Feature>): Int = PilotMapApi.publish(features, token)
+    override fun publish(features: List<Feature>, recordingName: String?): Int =
+        PilotMapApi.publish(features, token, recordingName = recordingName)
 }
 
 private class PreferenceCheckpoints(private val preferences: SharedPreferences) : ArchiveCheckpoints {

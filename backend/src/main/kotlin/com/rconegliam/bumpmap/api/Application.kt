@@ -50,14 +50,17 @@ fun main() {
     val archiveLimit = env["BUMPMAP_ARCHIVE_MAX_BYTES"]?.toLong() ?: DEFAULT_ARCHIVE_MAX_BYTES
     require(archiveLimit > 0) { "BUMPMAP_ARCHIVE_MAX_BYTES must be positive" }
     val routingProvider = OsrmRoutingProvider.fromEnvironment(env)
-    databasePool(env).use { pool ->
-        migrate(pool)
-        embeddedServer(Netty, host = "0.0.0.0", port = env["PORT"]?.toInt() ?: 8080) {
-            bumpMapApi(
-                ObservationStore(pool), RecordingStore(pool, archiveLimit), token,
-                env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool),
-            )
-        }.start(wait = true)
+    ObjectRecordingArchive.fromEnvironment(env).use { archive ->
+        databasePool(env).use { pool ->
+            migrate(pool)
+            archive?.scheduleRetention()
+            embeddedServer(Netty, host = "0.0.0.0", port = env["PORT"]?.toInt() ?: 8080) {
+                bumpMapApi(
+                    ObservationStore(pool), RecordingStore(pool, archiveLimit), token,
+                    env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool), archive?.let { it::save },
+                )
+            }.start(wait = true)
+        }
     }
 }
 
@@ -68,6 +71,7 @@ internal fun Application.bumpMapApi(
     mapReadToken: String? = null,
     routingProvider: OsrmRoutingProvider? = null,
     installations: InstallationStore? = null,
+    objectArchive: ((RecordingPart, ByteArray) -> RecordingSaveResult)? = null,
 ) {
     val tokenBytes = token.toByteArray()
     val mapReadDigest = mapReadToken?.takeUnless(String::isBlank)?.let(::mapTokenDigest)
@@ -129,6 +133,12 @@ internal fun Application.bumpMapApi(
         mapStatisticsRoutes(store, publicReads)
         routingRoutes(routingProvider, public = true)
         installations?.let(::installationRoutes)
+        if (objectArchive != null) {
+            get("/v2/recordings/config") {
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                call.respond(HttpStatusCode.NoContent)
+            }
+        }
         get("/health") {
             call.response.header(HttpHeaders.CacheControl, "no-store")
             if (withContext(Dispatchers.IO) { store.ready() }) {
@@ -162,7 +172,14 @@ internal fun Application.bumpMapApi(
                         return@put
                     }
                     val installationId = call.principal<UserIdPrincipal>()?.name?.let(::parseId)
-                    if (installationId != null && !checkNotNull(installations).ownsRecording(installationId, id, part.fileName)) {
+                    val useObjects = call.request.queryParameters["storage"] == "object"
+                    if (useObjects && objectArchive == null) {
+                        call.respond(HttpStatusCode.NotFound)
+                        return@put
+                    }
+                    if ((useObjects && installationId == null) ||
+                        (installationId != null && !checkNotNull(installations).ownsRecording(installationId, id, part.fileName))
+                    ) {
                         call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
                         return@put
                     }
@@ -174,7 +191,7 @@ internal fun Application.bumpMapApi(
                             if (installationId != null && !checkNotNull(installations).allowsWrite(installationId, bytes.size)) {
                                 return@withContext null
                             }
-                            recordings.save(part, bytes)
+                            if (useObjects) checkNotNull(objectArchive)(part, bytes) else recordings.save(part, bytes)
                         }
                         when (result) {
                             null -> call.respond(HttpStatusCode.TooManyRequests, ApiError("installation_upload_limit"))
@@ -185,6 +202,8 @@ internal fun Application.bumpMapApi(
                                 call.respond(HttpStatusCode.PreconditionFailed, ApiError("recording_parts_missing"))
                             RecordingSaveResult.ARCHIVE_FULL ->
                                 call.respond(HttpStatusCode.InsufficientStorage, ApiError("recording_archive_full"))
+                            RecordingSaveResult.UNAVAILABLE ->
+                                call.respond(HttpStatusCode.ServiceUnavailable, ApiError("recording_archive_unavailable"))
                         }
                     }
                 }
@@ -223,12 +242,22 @@ internal fun Application.bumpMapApi(
                         return@post
                     }
                     val installationId = call.principal<UserIdPrincipal>()?.name?.let(::parseId)
+                    val recordingName = call.request.queryParameters["recording_name"]
+                    if (recordingName != null && (objectArchive == null || installationId == null ||
+                            !validRecordingName(recordingName, "ndjson"))) {
+                        call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
+                        return@post
+                    }
                     if (installationId != null) {
                         val installationStore = checkNotNull(installations)
                         val recordingId = batch.features.map { it.properties.recordingId }.distinct()
                             .singleOrNull()?.let(::parseId)
                         val owns = recordingId != null && withContext(Dispatchers.IO) {
-                            installationStore.ownsCompletedDetections(installationId, recordingId)
+                            if (recordingName == null) {
+                                installationStore.ownsCompletedDetections(installationId, recordingId)
+                            } else {
+                                installationStore.ownsRecording(installationId, recordingId, recordingName)
+                            }
                         }
                         if (!owns) {
                             call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))

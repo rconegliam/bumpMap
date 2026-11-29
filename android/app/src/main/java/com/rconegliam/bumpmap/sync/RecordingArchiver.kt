@@ -17,8 +17,10 @@ private const val HTTP_CANCELLED = HttpURLConnection.HTTP_CLIENT_TIMEOUT
 
 internal interface ArchiveApi {
     fun registerInstallation(installationId: String): Int
-    fun putPart(id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray): Int
-    fun publish(features: List<Feature>): Int
+    fun putPart(
+        id: UUID, kind: String, number: Int, parts: Int, name: String, bytes: ByteArray, useObjectStorage: Boolean = false,
+    ): Int
+    fun publish(features: List<Feature>, recordingName: String?): Int
 }
 
 /** Durable upload progress. Writes return false when they could not be persisted. */
@@ -43,6 +45,7 @@ internal class RecordingArchiver(
     private val installationId: String,
     private val isCancelled: () -> Boolean = { false },
     private val onPublished: () -> Unit = {},
+    private val useObjectStorage: Boolean = false,
 ) {
     fun run(files: List<File>): ArchiveOutcome {
         val grouped = files
@@ -63,12 +66,24 @@ internal class RecordingArchiver(
             HTTP_CANCELLED, HTTP_TOO_MANY_REQUESTS, in 500..599 -> return ArchiveOutcome.RETRY
             else -> return ArchiveOutcome.REJECTED
         }
+        if (useObjectStorage) {
+            val outcome = process(grouped) { baseName, recordingFiles ->
+                val file = recordingFiles.firstOrNull { it.extension == "ndjson" && it.exists() }
+                if (file == null) HttpURLConnection.HTTP_NO_CONTENT
+                else publishDetections(archiveRecordingId(installationId, baseName), file, file.name)
+            }
+            if (outcome != ArchiveOutcome.SUCCESS) return outcome
+        }
+        return process(grouped) { baseName, recordingFiles -> archive(baseName, recordingFiles.sortedBy { it.extension }) }
+    }
+
+    private fun process(grouped: Map<String, List<File>>, operation: (String, List<File>) -> Int): ArchiveOutcome {
         var archiveFull = false
         var rejected = false
         for ((baseName, recordingFiles) in grouped) {
             if (isCancelled()) return ArchiveOutcome.RETRY
             val status = try {
-                archive(baseName, recordingFiles.sortedBy { it.extension })
+                operation(baseName, recordingFiles)
             } catch (_: IOException) {
                 if (recordingFiles.any { it.exists() }) return ArchiveOutcome.RETRY else continue
             }
@@ -96,21 +111,24 @@ internal class RecordingArchiver(
             val status = uploadFile(id, file)
             if (status != HttpURLConnection.HTTP_NO_CONTENT) return status
         }
-        existing.firstOrNull { it.extension == "ndjson" }?.let { detections ->
-            val status = publishDetections(id, detections)
-            if (status != HttpURLConnection.HTTP_NO_CONTENT) return status
+        if (!useObjectStorage) {
+            existing.firstOrNull { it.extension == "ndjson" }?.let { detections ->
+                val status = publishDetections(id, detections, null)
+                if (status != HttpURLConnection.HTTP_NO_CONTENT) return status
+            }
         }
         if (!checkpoints.putBoolean(archivedKey(id), true)) throw IOException("Archive checkpoint")
         for (file in existing) {
             if (!file.delete() && file.exists()) throw IOException("Delete archived ${file.name}")
         }
-        checkpoints.remove(listOf("$id/csv", "$id/ndjson", "$id/map-v1"))
+        checkpoints.remove(listOf("$id/csv", "$id/ndjson", "$id/map-v1", "$id/object-csv", "$id/object-ndjson"))
         return HttpURLConnection.HTTP_NO_CONTENT
     }
 
     /** Uploads missing parts, or re-sends the last part to confirm a file uploaded by an earlier run. */
     private fun uploadFile(id: UUID, file: File): Int {
-        val progressKey = "$id/${file.extension}"
+        val prefix = if (useObjectStorage) "object-" else ""
+        val progressKey = "$id/$prefix${file.extension}"
         RandomAccessFile(file, "r").use { input ->
             val size = input.length()
             val parts = (((size - 1).coerceAtLeast(0) / ARCHIVE_PART_BYTES) + 1).toInt()
@@ -122,7 +140,7 @@ internal class RecordingArchiver(
                 if (isCancelled()) return HTTP_CANCELLED
                 val bytes = ByteArray(minOf(ARCHIVE_PART_BYTES.toLong(), size - input.filePointer).toInt())
                 input.readFully(bytes)
-                val status = api.putPart(id, file.extension, number, parts, file.name, bytes)
+                val status = api.putPart(id, file.extension, number, parts, file.name, bytes, useObjectStorage)
                 if (status == HttpURLConnection.HTTP_PRECON_FAILED && !checkpoints.remove(listOf(progressKey))) {
                     throw IOException("Reset upload checkpoint")
                 }
@@ -137,12 +155,12 @@ internal class RecordingArchiver(
      * Publishes every observation, even when an earlier run already did, so the map is confirmed on
      * the server before the local file goes away. Repeating identical observations is idempotent.
      */
-    private fun publishDetections(id: UUID, file: File): Int {
+    private fun publishDetections(id: UUID, file: File, recordingName: String?): Int {
         val features = file.useLines { mapFeatures(it, id) }
         for (batch in features.chunked(OBSERVATIONS_PER_BATCH)) {
             if (isCancelled()) return HTTP_CANCELLED
-            val status = when (val batchStatus = api.publish(batch)) {
-                HttpURLConnection.HTTP_CONFLICT -> publishOneByOne(batch)
+            val status = when (val batchStatus = api.publish(batch, recordingName)) {
+                HttpURLConnection.HTTP_CONFLICT -> publishOneByOne(batch, recordingName)
                 else -> batchStatus
             }
             if (status != HttpURLConnection.HTTP_OK) return status
@@ -155,10 +173,10 @@ internal class RecordingArchiver(
      * A conflict means the server already holds an observation with that ID and different content,
      * for example one published by an older app version. Either way the observation is on the map.
      */
-    private fun publishOneByOne(batch: List<Feature>): Int {
+    private fun publishOneByOne(batch: List<Feature>, recordingName: String?): Int {
         for (feature in batch) {
             if (isCancelled()) return HTTP_CANCELLED
-            val status = api.publish(listOf(feature))
+            val status = api.publish(listOf(feature), recordingName)
             if (status != HttpURLConnection.HTTP_OK && status != HttpURLConnection.HTTP_CONFLICT) return status
         }
         return HttpURLConnection.HTTP_OK

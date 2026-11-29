@@ -8,6 +8,9 @@ internal const val RECORDING_PART_BYTES = 512 * 1024
 internal const val DEFAULT_ARCHIVE_MAX_BYTES = 512L * 1024 * 1024
 private val recordingNamePattern = Regex("[A-Za-z0-9_.-]{1,120}")
 
+internal fun validRecordingName(name: String, kind: String): Boolean =
+    recordingNamePattern.matches(name) && name.endsWith(".$kind")
+
 internal data class RecordingPart(
     val id: UUID,
     val kind: String,
@@ -16,8 +19,7 @@ internal data class RecordingPart(
     val fileName: String,
 ) {
     fun valid() =
-        (kind == "csv" || kind == "ndjson") && number in 0 until partCount &&
-            recordingNamePattern.matches(fileName) && fileName.endsWith(".$kind")
+        (kind == "csv" || kind == "ndjson") && number in 0 until partCount && validRecordingName(fileName, kind)
 
     fun validSize(size: Int) = when {
         number < partCount - 1 -> size == RECORDING_PART_BYTES
@@ -26,7 +28,7 @@ internal data class RecordingPart(
     }
 }
 
-internal enum class RecordingSaveResult { STORED, CONFLICT, MISSING_EARLIER_PARTS, ARCHIVE_FULL }
+internal enum class RecordingSaveResult { STORED, CONFLICT, MISSING_EARLIER_PARTS, ARCHIVE_FULL, UNAVAILABLE }
 
 internal class RecordingStore(
     private val database: DataSource,

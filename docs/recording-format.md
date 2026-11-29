@@ -45,8 +45,10 @@ map rating.
 
 ## Central storage
 
-The recorder works offline. Android registers the installation on its first upload and queues the original
-CSV and NDJSON files until they can be archived in PostgreSQL and the measured
-segments and events can be published to the shared map. An interrupted upload can
-resume from the last acknowledged part. Pending files stay available to the uploader
-until confirmation, and the Android and web maps both read from PostgreSQL.
+The recorder works offline. Android registers the installation on its first upload
+and queues the original CSV and NDJSON files. With a private bucket configured,
+Android 0.2.2 and later publish measured segments and events to PostgreSQL, then
+archive the original files in the bucket for 30 days. The PostgreSQL fallback
+archives the files before publishing the measurements. An interrupted upload resumes
+from the last acknowledged part. Android retains pending files until both steps are
+confirmed, and both maps read summaries from PostgreSQL.
