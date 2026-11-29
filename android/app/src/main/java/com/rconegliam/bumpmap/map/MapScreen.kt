@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,11 +51,17 @@ import com.rconegliam.bumpmap.detection.RoadMapMetrics
 import com.rconegliam.bumpmap.detection.RoadQuality
 import com.rconegliam.bumpmap.detection.color
 import com.rconegliam.bumpmap.detection.labelRes
+import com.rconegliam.bumpmap.recorder.RecorderState
+import com.rconegliam.bumpmap.recorder.RecordingButton
 import com.rconegliam.bumpmap.sync.PilotMapApi
 import com.rconegliam.bumpmap.sync.PilotViewport
 import com.rconegliam.bumpmap.sync.RecordingSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import com.rconegliam.bumpmap.ui.currentLocale
 import org.maplibre.android.camera.CameraPosition
@@ -78,6 +85,7 @@ private const val DETECTIONS_SOURCE = "bumpmap-detections"
 private const val SEGMENTS_LAYER = "bumpmap-segments"
 private const val EVENTS_LAYER = "bumpmap-events"
 private const val SPEED_LAYER = "bumpmap-speeds"
+private const val VIEWPORT_REFRESH_DELAY_MS = 1_500L
 
 // Between Barueri and São Paulo, the beta cities.
 private val START_POSITION = CameraPosition.Builder()
@@ -97,12 +105,13 @@ fun MapScreen(modifier: Modifier = Modifier) {
     val language = currentLocale().language
     val mapView = remember { MapView(context) }
     MapLifecycle(mapView)
-    val publishedVersion by RecordingSync.publishedVersion.collectAsStateWithLifecycle()
+    val recorderStatus = RecorderState.status.collectAsStateWithLifecycle()
+    val isRecording by remember(recorderStatus) { derivedStateOf { recorderStatus.value.isRecording } }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var pilotViewport by remember { mutableStateOf<PilotViewport?>(null) }
     var unavailable by remember { mutableStateOf(false) }
-    var viewport by remember { mutableStateOf<String?>(null) }
+    val viewport = remember { MutableStateFlow<String?>(null) }
     var filter by rememberSaveable { mutableStateOf(MapFilter.ALL) }
     var showSpeed by rememberSaveable { mutableStateOf(false) }
     var selection by remember { mutableStateOf<RoadMapMetrics?>(null) }
@@ -114,17 +123,23 @@ fun MapScreen(modifier: Modifier = Modifier) {
     }
 
     // The server is the only source of road observations; nothing is read from local recordings.
-    LaunchedEffect(viewport, publishedVersion) {
-        val bbox = viewport
-        if (bbox == null) {
-            pilotViewport = null
-            unavailable = false
-            return@LaunchedEffect
-        }
-        val result = withContext(Dispatchers.IO) { runCatching { PilotMapApi.readViewport(bbox) } }
-        if (result.isFailure && result.exceptionOrNull() is CancellationException) return@LaunchedEffect
-        unavailable = result.isFailure
-        pilotViewport = result.getOrNull()
+    LaunchedEffect(viewport) {
+        viewport.combine(RecordingSync.publishedVersion) { bbox, _ -> bbox }
+            .conflate()
+            .collect { bbox ->
+                if (bbox == null) {
+                    pilotViewport = null
+                    unavailable = false
+                    return@collect
+                }
+                val result = withContext(Dispatchers.IO) { runCatching { PilotMapApi.readViewport(bbox) } }
+                val failure = result.exceptionOrNull()
+                if (failure is CancellationException) throw failure
+                unavailable = result.isFailure
+                pilotViewport = result.getOrNull()
+                // Following GPS can move the camera on every animation frame.
+                delay(VIEWPORT_REFRESH_DELAY_MS)
+            }
     }
     LaunchedEffect(loadedStyle, features) {
         loadedStyle?.getSourceAs<GeoJsonSource>(DETECTIONS_SOURCE)
@@ -135,7 +150,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
     }
     DisposableEffect(map, tapRadius) {
         val currentMap = map ?: return@DisposableEffect onDispose {}
-        val idleListener = MapLibreMap.OnCameraIdleListener { viewport = currentMap.viewportBbox() }
+        val idleListener = MapLibreMap.OnCameraIdleListener { viewport.value = currentMap.viewportBbox() }
         val clickListener = MapLibreMap.OnMapClickListener { position ->
             val pixel = currentMap.projection.toScreenLocation(position)
             selection = currentMap.nearestRoad(pixel, tapRadius)
@@ -160,7 +175,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             localizeLabels(style, language)
                             addDetectionLayers(style)
                             loadedStyle = style
-                            viewport = readyMap.viewportBbox()
+                            viewport.value = readyMap.viewportBbox()
                         }
                         map = readyMap
                     }
@@ -199,8 +214,19 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     .padding(12.dp),
             )
         }
-        selection?.let { metrics ->
-            RoadDetails(metrics, Modifier.align(Alignment.BottomStart).padding(12.dp))
+        Column(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            selection?.let { RoadDetails(it) }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapLocationButton(map, loadedStyle, isRecording)
+                RecordingButton(isRecording)
+            }
         }
     }
 }
@@ -283,8 +309,8 @@ private fun MapControls(
 }
 
 @Composable
-private fun RoadDetails(metrics: RoadMapMetrics, modifier: Modifier = Modifier) {
-    Card(modifier) {
+private fun RoadDetails(metrics: RoadMapMetrics) {
+    Card {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LegendRow(ComposeColor(metrics.quality.color), stringResource(metrics.quality.labelRes), isLine = true)
             Text(stringResource(R.string.map_mean_speed_value, metrics.meanSpeedKmh))

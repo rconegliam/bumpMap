@@ -1,13 +1,7 @@
 package com.rconegliam.bumpmap.recorder
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -25,16 +17,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.ExistingWorkPolicy
 import com.rconegliam.bumpmap.R
@@ -45,29 +34,11 @@ import com.rconegliam.bumpmap.sync.rememberSyncState
 import com.rconegliam.bumpmap.ui.currentLocale
 import kotlinx.coroutines.delay
 
-private fun requiredPermissions(): Array<String> = buildList {
-    add(Manifest.permission.ACCESS_FINE_LOCATION)
-    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-}.toTypedArray()
-
-private fun allGranted(context: Context): Boolean = requiredPermissions().all {
-    ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-}
-
 @Composable
 fun RecordScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val status by RecorderState.status.collectAsStateWithLifecycle()
     val sync = rememberSyncState()
-    var permissionDenied by rememberSaveable { mutableStateOf(false) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        permissionDenied = !RecorderService.hasLocationPermission(context)
-        if (!permissionDenied) RecorderService.start(context)
-    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -83,30 +54,7 @@ fun RecordScreen(modifier: Modifier = Modifier) {
             )
         }
         item { StatusCard(status) }
-        item {
-            Button(
-                onClick = {
-                    when {
-                        status.isRecording -> RecorderService.stop(context)
-                        allGranted(context) -> RecorderService.start(context)
-                        else -> permissionLauncher.launch(requiredPermissions())
-                    }
-                },
-                colors = if (status.isRecording) {
-                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                } else {
-                    ButtonDefaults.buttonColors()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(if (status.isRecording) R.string.record_stop else R.string.record_start))
-            }
-        }
-        if (permissionDenied) {
-            item {
-                Text(stringResource(R.string.permission_denied), color = MaterialTheme.colorScheme.error)
-            }
-        }
+        item { RecordingButton(status.isRecording, Modifier.fillMaxWidth()) }
         item {
             UploadCard(sync, onRetry = { RecordingSync.enqueue(context, ExistingWorkPolicy.REPLACE) })
         }
