@@ -94,10 +94,11 @@ function parseFeature(feature) {
     let properties;
     if (kind === "segment" && quality.has(data.map_quality) && shape === "LineString" &&
         Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(validPosition)) {
-        const { map_quality, penalty_points, potholes, speed_bumps } = data;
+        const { map_quality, penalty_points, potholes, speed_bumps, passages } = data;
         if (!Number.isFinite(penalty_points) || penalty_points < 0 ||
-            ![potholes, speed_bumps].every(value => Number.isSafeInteger(value) && value >= 0)) return null;
-        properties = { kind, speed_kmh, map_quality, penalty_points, potholes, speed_bumps };
+            ![potholes, speed_bumps].every(value => Number.isSafeInteger(value) && value >= 0) ||
+            !Number.isSafeInteger(passages) || passages < 1) return null;
+        properties = { kind, speed_kmh, map_quality, penalty_points, potholes, speed_bumps, passages };
     } else if (kind === "event" && eventTypes.has(data.type) && shape === "Point" && validPosition(coordinates)) {
         properties = { kind, type: data.type, speed_kmh };
     } else {
@@ -208,6 +209,7 @@ function details(data) {
     title.textContent = t(segment ? "section" : data.type);
     const rows = segment ? [
         ["quality", t(data.map_quality)], ["meanSpeed", speed(data.speed_kmh)],
+        ["passages", number(data.passages)],
         ["points", number(data.penalty_points)], ["potholePlural", number(data.potholes)],
         ["bumpPlural", number(data.speed_bumps)],
     ] : [["speed", speed(data.speed_kmh)]];
@@ -224,7 +226,7 @@ function details(data) {
 
 function queryFeatures(point) {
     return map.queryRenderedFeatures(point, {
-        layers: filter === "all" ? ["road-events", "measured-roads"] : ["road-events"],
+        layers: ["road-events", "measured-roads"],
     });
 }
 
@@ -244,14 +246,12 @@ function inspect(event) {
 function updateLayers() {
     if (!mapReady) return;
     popup?.remove();
-    const all = filter === "all";
-    for (const layer of ["measured-roads", "road-casing"]) {
-        map.setLayoutProperty(layer, "visibility", all ? "visible" : "none");
-    }
-    map.setFilter("road-events", all ? isEvent : ["all", isEvent, ["==", ["get", "type"], filter]]);
-    map.setFilter("event-speeds", map.getFilter("road-events"));
-    map.setLayoutProperty("road-speeds", "visibility", all && speedToggle.checked ? "visible" : "none");
-    map.setLayoutProperty("event-speeds", "visibility", speedToggle.checked ? "visible" : "none");
+    const count = { pothole: "potholes", speed_bump: "speed_bumps" }[filter];
+    const roadFilter = count ? ["all", isSegment, [">", ["get", count], 0]] : isSegment;
+    map.setFilter("measured-roads", roadFilter);
+    map.setFilter("road-events", count ? ["all", isEvent, ["==", ["get", "type"], filter]] : isEvent);
+    map.setFilter("road-speeds", roadFilter);
+    map.setLayoutProperty("road-speeds", "visibility", speedToggle.checked ? "visible" : "none");
 }
 
 const isSegment = ["==", ["get", "kind"], "segment"];
@@ -259,15 +259,11 @@ const isEvent = ["==", ["get", "kind"], "event"];
 
 function addObservationLayers() {
     map.addSource(source, { type: "geojson", data: collection([]) });
-    const lineLayout = { "line-join": "round", "line-cap": "round" };
     map.addLayer({
-        id: "road-casing", source, type: "line", filter: isSegment, layout: lineLayout,
-        paint: { "line-color": "#fff", "line-width": 8 },
-    });
-    map.addLayer({
-        id: "measured-roads", source, type: "line", filter: isSegment, layout: lineLayout,
+        id: "measured-roads", source, type: "line", filter: isSegment,
+        layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-            "line-width": 5,
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 7],
             "line-color": ["match", ["get", "map_quality"],
                 "good", colors.good, "fair", colors.fair, "poor", colors.poor, "bad", colors.bad, "#777"],
         },
@@ -279,18 +275,14 @@ function addObservationLayers() {
             "circle-color": ["match", ["get", "type"], "speed_bump", colors.speed_bump, colors.pothole],
         },
     });
-    const labelLayout = {
-        "text-field": ["concat", ["to-string", ["round", ["get", "speed_kmh"]]], " km/h"],
-        "text-font": ["Noto Sans Regular"], "text-size": 11, "text-anchor": "bottom", "text-offset": [0, -0.85],
-        visibility: "none",
-    };
-    const labelPaint = { "text-color": "#102c28", "text-halo-color": "#fff", "text-halo-width": 1.5 };
     map.addLayer({
-        id: "road-speeds", source, type: "symbol", filter: isSegment, paint: labelPaint,
-        layout: { ...labelLayout, "symbol-placement": "line-center" },
-    });
-    map.addLayer({
-        id: "event-speeds", source, type: "symbol", filter: isEvent, paint: labelPaint, layout: labelLayout,
+        id: "road-speeds", source, type: "symbol", filter: isSegment,
+        paint: { "text-color": "#000", "text-halo-color": "#fff", "text-halo-width": 2 },
+        layout: {
+            "symbol-placement": "line-center",
+            "text-field": ["concat", ["to-string", ["round", ["get", "speed_kmh"]]], " km/h"],
+            "text-font": ["Noto Sans Regular"], "text-size": 12, visibility: "none",
+        },
     });
 }
 
