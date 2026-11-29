@@ -2,7 +2,6 @@ package com.rconegliam.bumpmap.detection
 
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
@@ -99,8 +98,6 @@ private fun mapPavementScore(feature: Feature): Int? {
 }
 
 private const val NEARBY_SEGMENTS = 8
-private const val MAX_EVENT_DISTANCE_METERS = 18.0
-private const val METERS_PER_DEGREE = 111_195.0
 
 internal fun archiveRecordingId(installationId: String, baseName: String): UUID =
     UUID.nameUUIDFromBytes("$installationId/$baseName".encodeToByteArray())
@@ -124,6 +121,8 @@ internal fun mapFeatures(
     }.toList()
     val segments = features.mapNotNull { (index, feature) ->
         val line = feature.geometry() as? LineString ?: return@mapNotNull null
+        // The live recorder already matched obstacles across upload blocks.
+        if (feature.hasProperty(POTHOLE_COUNT) && feature.hasProperty(SPEED_BUMP_COUNT)) return@mapNotNull null
         Segment(index, feature, line.coordinates())
     }
 
@@ -167,24 +166,16 @@ internal fun mapFeatures(
     }
 }
 
-private class Segment(val index: Int, val feature: Feature, private val points: List<Point>) {
+private class Segment(val index: Int, val feature: Feature, points: List<Point>) {
     var potholes = 0
     var speedBumps = 0
 
     private val startNs = feature.getNumberProperty("start_ns")?.toLong()
     private val endNs = feature.getNumberProperty("end_ns")?.toLong()
+    private val path = points.map { GeoPoint(it.latitude(), it.longitude()) }
 
     fun covers(eventTimeNs: Long?): Boolean =
         eventTimeNs == null || startNs == null || endNs == null || eventTimeNs in startNs..endNs
 
-    fun distanceTo(point: Point): Double {
-        val longitudeScale = METERS_PER_DEGREE * cos(Math.toRadians(point.latitude()))
-        fun x(position: Point): Double =
-            ((position.longitude() - point.longitude() + 540) % 360 - 180) * longitudeScale
-        fun y(position: Point): Double =
-            (position.latitude() - point.latitude()) * METERS_PER_DEGREE
-
-        return points.zipWithNext { a, b -> Geo.distanceToSegment(x(a), y(a), x(b), y(b)) }
-            .minOrNull() ?: Double.POSITIVE_INFINITY
-    }
+    fun distanceTo(point: Point): Double = Geo.distanceToPath(GeoPoint(point.latitude(), point.longitude()), path)
 }

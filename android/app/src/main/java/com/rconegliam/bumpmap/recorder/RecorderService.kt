@@ -31,10 +31,10 @@ import androidx.core.content.ContextCompat
 import com.rconegliam.bumpmap.MainActivity
 import com.rconegliam.bumpmap.R
 import com.rconegliam.bumpmap.detection.EventType
-import com.rconegliam.bumpmap.detection.GeoJson
 import com.rconegliam.bumpmap.detection.RoadAnalyzer
 import com.rconegliam.bumpmap.detection.RoadEvent
 import com.rconegliam.bumpmap.detection.RoadSegment
+import com.rconegliam.bumpmap.detection.SummaryObservations
 import com.rconegliam.bumpmap.sync.RecordingSync
 import java.io.BufferedWriter
 import java.io.File
@@ -88,6 +88,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private var summaryFile: File? = null
     private var detectionWriter: BufferedWriter? = null
     private var analyzer: RoadAnalyzer? = null
+    private lateinit var observations: SummaryObservations
     private var potholes = 0
     private var speedBumps = 0
     private var lastSegment: RoadSegment? = null
@@ -162,6 +163,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
                     acquire(WAKE_LOCK_TIMEOUT_MS)
                 }
             resetCounters(gravitySensor != null)
+            observations = SummaryObservations(::writeDetection)
             analyzer = RoadAnalyzer(onSegment = ::onSegment, onEvent = ::onEvent)
             worker.postDelayed(checkpoint, SUMMARY_INTERVAL_MS)
             worker.postDelayed(publisher, PUBLISH_INTERVAL_MS)
@@ -201,7 +203,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         worker.post {
             worker.removeCallbacks(checkpoint)
             worker.removeCallbacks(publisher)
-            finishSummary()
+            finishSummary(stopping = true)
             analyzer = null
             wakeLock?.takeIf { it.isHeld }?.release()
             wakeLock = null
@@ -232,6 +234,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
                     val vertical = SignalMath.verticalLinear(v[0], v[1], v[2], gravity[0], gravity[1], gravity[2])
                     shake.add(event.timestamp, vertical)
                     activeAnalyzer.onVertical(event.timestamp, vertical)
+                    advanceObservations(activeAnalyzer)
                 }
             }
             Sensor.TYPE_GRAVITY -> {
@@ -254,13 +257,14 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             bearingDeg = if (location.hasBearing()) location.bearing.toDouble() else Double.NaN,
             accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble() else Double.NaN,
         )
+        advanceObservations(activeAnalyzer)
         speedKmh = if (location.hasSpeed()) location.speed * 3.6f else null
         accuracyM = if (location.hasAccuracy()) location.accuracy else null
     }
 
     private fun onSegment(segment: RoadSegment) {
         lastSegment = segment
-        writeDetection(GeoJson.feature(segment))
+        observations.addSegment(segment)
     }
 
     private fun onEvent(event: RoadEvent) {
@@ -268,7 +272,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             EventType.POTHOLE -> potholes++
             EventType.SPEED_BUMP -> speedBumps++
         }
-        writeDetection(GeoJson.feature(event))
+        observations.addEvent(event)
         publishStatus()
     }
 
@@ -322,8 +326,16 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         }
     }
 
-    private fun finishSummary() {
-        analyzer?.flushSegment()
+    private fun advanceObservations(activeAnalyzer: RoadAnalyzer) {
+        observations.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
+    }
+
+    private fun finishSummary(stopping: Boolean = false) {
+        analyzer?.let {
+            it.flushSegment()
+            if (stopping) observations.advance(Long.MAX_VALUE, Long.MAX_VALUE)
+            else advanceObservations(it)
+        }
         runCatching { detectionWriter?.close() }
         detectionWriter = null
         summaryFile?.let { file ->

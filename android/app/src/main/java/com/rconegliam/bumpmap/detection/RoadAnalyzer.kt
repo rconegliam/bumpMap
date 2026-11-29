@@ -39,6 +39,14 @@ class RoadAnalyzer(
     private var eventCandidate: EventCandidate? = null
     private var refractoryUntilNs = Long.MIN_VALUE
 
+    /** No future event can start at or before this timestamp. */
+    internal val eventsResolvedThroughNs: Long
+        get() = eventCandidate?.let { it.startNs - 1 } ?: lastSampleNs
+
+    /** Lower bound for a segment that the analyzer may still emit. */
+    internal val nextSegmentStartNs: Long
+        get() = if (segmentPoints.isEmpty()) lastFixNs else segmentStartNs
+
     fun onVertical(tNs: Long, verticalAcc: Double) {
         val dtNs = if (lastSampleNs == Long.MIN_VALUE) 0L else (tNs - lastSampleNs).coerceIn(0L, MAX_SAMPLE_GAP_NS)
         lastSampleNs = tNs
