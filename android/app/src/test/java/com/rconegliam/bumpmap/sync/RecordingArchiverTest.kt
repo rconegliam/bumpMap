@@ -141,6 +141,23 @@ class RecordingArchiverTest {
     }
 
     @Test
+    fun rejectedTripDoesNotBlockOtherObjectArchives() {
+        val rejected = recording("bumpmap_20261128_100000")
+        val accepted = recording("bumpmap_20261128_110000")
+        val api = object : ArchiveApi by server {
+            override fun publish(features: List<Feature>, recordingName: String?): Int =
+                if (recordingName == rejected[1].name) 400 else server.publish(features, recordingName)
+        }
+        val archiver = RecordingArchiver(api, checkpoints, INSTALLATION, useObjectStorage = true)
+
+        assertEquals(ArchiveOutcome.REJECTED, archiver.run(rejected + accepted))
+        assertTrue(rejected.all { it.exists() })
+        assertFalse(accepted.any { it.exists() })
+        assertEquals(3, server.observations.size)
+        assertEquals(listOf("csv:0", "ndjson:0"), server.objectRequests)
+    }
+
+    @Test
     fun keepsFilesWhenUploadFailsAndResumesFromCheckpoint() {
         val files = recording("bumpmap_20261128_100000", csvBytes = ARCHIVE_PART_BYTES * 2 + 1)
         server.putStatus = { kind, number -> if (kind == "csv" && number == 2) 500 else null }

@@ -66,15 +66,20 @@ internal class RecordingArchiver(
             HTTP_CANCELLED, HTTP_TOO_MANY_REQUESTS, in 500..599 -> return ArchiveOutcome.RETRY
             else -> return ArchiveOutcome.REJECTED
         }
+        val publicationFailures = mutableMapOf<String, Int>()
         if (useObjectStorage) {
             val outcome = process(grouped) { baseName, recordingFiles ->
                 val file = recordingFiles.firstOrNull { it.extension == "ndjson" && it.exists() }
-                if (file == null) HttpURLConnection.HTTP_NO_CONTENT
+                val status = if (file == null) HttpURLConnection.HTTP_NO_CONTENT
                 else publishDetections(archiveRecordingId(installationId, baseName), file, file.name)
+                if (status != HttpURLConnection.HTTP_NO_CONTENT) publicationFailures[baseName] = status
+                status
             }
-            if (outcome != ArchiveOutcome.SUCCESS) return outcome
+            if (outcome == ArchiveOutcome.RETRY || outcome == ArchiveOutcome.UNAUTHORIZED) return outcome
         }
-        return process(grouped) { baseName, recordingFiles -> archive(baseName, recordingFiles.sortedBy { it.extension }) }
+        return process(grouped) { baseName, recordingFiles ->
+            publicationFailures[baseName] ?: archive(baseName, recordingFiles.sortedBy { it.extension })
+        }
     }
 
     private fun process(grouped: Map<String, List<File>>, operation: (String, List<File>) -> Int): ArchiveOutcome {
