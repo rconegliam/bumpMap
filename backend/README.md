@@ -131,12 +131,14 @@ publish after the NDJSON upload completes.
 
 To enable object storage, set `BUMPMAP_BUCKET_ENDPOINT`, `BUMPMAP_BUCKET_NAME`,
 `BUMPMAP_BUCKET_ACCESS_KEY`, `BUMPMAP_BUCKET_SECRET_KEY` and `BUMPMAP_BUCKET_REGION`.
-For a Railway bucket, use references to its `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`,
-`SECRET_ACCESS_KEY` and `REGION` variables. Set `BUMPMAP_BUCKET_PATH_STYLE=true`
+For a Railway bucket, use references to its `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`
+and `SECRET_ACCESS_KEY` variables. Set the S3 signing region to `auto`.
+Set `BUMPMAP_BUCKET_PATH_STYLE=true`
 for providers that require path-style requests. Object parts use the key
 `recordings-v2/{id}/{kind}/{number}`. Concatenate them in numeric order to
-reconstruct the file. The API checks for expired parts daily and deletes those
-older than 30 days. Existing PostgreSQL archives and map observations are
+reconstruct the file. The API checks recordings daily and deletes all their
+parts 30 days after the last received part. Run retention from a single API
+replica so it shares the upload locks. Existing PostgreSQL archives and map observations are
 outside that retention job.
 
 ## Local verification

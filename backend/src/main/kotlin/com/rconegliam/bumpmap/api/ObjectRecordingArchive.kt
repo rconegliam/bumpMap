@@ -5,8 +5,11 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.util.HexFormat
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.slf4j.LoggerFactory
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
@@ -24,16 +27,17 @@ private const val RECORDINGS_PREFIX = "recordings-v2/"
 internal class ObjectRecordingArchive(private val s3: S3Client, private val bucket: String) : AutoCloseable {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val retention = Executors.newSingleThreadScheduledExecutor()
+    private val recordingLocks = Array(64) { ReentrantLock() }
 
     fun save(part: RecordingPart, bytes: ByteArray): RecordingSaveResult = try {
-        storePart(part, bytes)
+        lockFor(part.id).withLock { storePart(part, bytes) }
     } catch (failure: SdkException) {
         logger.warn("Object archive upload failed ({})", failure.javaClass.simpleName)
         RecordingSaveResult.UNAVAILABLE
     }
 
     private fun storePart(part: RecordingPart, bytes: ByteArray): RecordingSaveResult {
-        val prefix = "$RECORDINGS_PREFIX${part.id}/${part.kind}/"
+        val prefix = "${recordingPrefix(part.id)}${part.kind}/"
         val key = prefix + part.number
         val shape = mapOf("name" to part.fileName, "parts" to part.partCount.toString())
         if (part.number > 0) {
@@ -79,12 +83,29 @@ internal class ObjectRecordingArchive(private val s3: S3Client, private val buck
     }
 
     internal fun deleteExpired(before: Instant) {
-        for (page in s3.listObjectsV2Paginator { it.bucket(bucket).prefix(RECORDINGS_PREFIX) }) {
-            val expired = page.contents().filter { it.lastModified().isBefore(before) }
-            if (expired.isEmpty()) continue
+        var current: UUID? = null
+        var expired = false
+        // Bucket listings sort by key, so a recording's parts stay together across pages.
+        for (item in s3.listObjectsV2Paginator { it.bucket(bucket).prefix(RECORDINGS_PREFIX) }.contents()) {
+            val id = parseId(item.key().removePrefix(RECORDINGS_PREFIX).substringBefore('/')) ?: continue
+            if (id != current) {
+                if (expired) current?.let { deleteIfExpired(it, before) }
+                current = id
+                expired = true
+            }
+            expired = expired && item.lastModified().isBefore(before)
+        }
+        if (expired) current?.let { deleteIfExpired(it, before) }
+    }
+
+    private fun deleteIfExpired(id: UUID, before: Instant) = lockFor(id).withLock {
+        // An upload may have resumed since the retention scan listed this recording.
+        val parts = s3.listObjectsV2Paginator { it.bucket(bucket).prefix(recordingPrefix(id)) }.contents().toList()
+        if (parts.any { !it.lastModified().isBefore(before) }) return@withLock
+        for (batch in parts.chunked(1000)) {
             val response = s3.deleteObjects { request ->
                 request.bucket(bucket).delete { deletion ->
-                    deletion.quiet(true).objects(expired.map { item ->
+                    deletion.quiet(true).objects(batch.map { item ->
                         ObjectIdentifier.builder().key(item.key()).build()
                     })
                 }
@@ -92,6 +113,10 @@ internal class ObjectRecordingArchive(private val s3: S3Client, private val buck
             check(response.errors().isEmpty()) { "Some expired parts could not be removed" }
         }
     }
+
+    private fun recordingPrefix(id: UUID) = "$RECORDINGS_PREFIX$id/"
+
+    private fun lockFor(id: UUID) = recordingLocks[(id.hashCode() and Int.MAX_VALUE) % recordingLocks.size]
 
     override fun close() {
         retention.shutdownNow()
