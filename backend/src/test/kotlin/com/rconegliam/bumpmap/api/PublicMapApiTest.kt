@@ -62,6 +62,11 @@ class PublicMapApiTest {
             obstacle(0.10034, 0.1001, "pothole", recordings[1]),
             obstacle(0.10065, 0.1001, "pothole", recordings[1]),
             obstacle(0.11030, 0.1101, "speed_bump", recordings[0]),
+            // The first group and the next detection would both round to 10 m.
+            obstacle(0.11000, 0.1100, "speed_bump", recordings[0]),
+            obstacle(0.110086, 0.1100, "speed_bump", recordings[0]),
+            obstacle(0.110087, 0.1100, "speed_bump", recordings[0]),
+            obstacle(0.110092, 0.1100, "speed_bump", recordings[0]),
         )
         databasePool(System.getenv()).use { pool ->
             migrate(pool)
@@ -152,11 +157,13 @@ class PublicMapApiTest {
                         segment.geometry,
                     )
                     val obstacles = page.features.filter { it.properties.kind == "event" }
-                    assertEquals(4, obstacles.size)
+                    assertEquals(6, obstacles.size)
                     val potholes = obstacles.filter { it.properties.eventType == "pothole" }
                         .sortedBy { it.geometry.coordinates[0].jsonPrimitive.double }
-                    val bump = obstacles.single { it.properties.eventType == "speed_bump" }
-                    for ((marker, measured) in (potholes + bump).zip(listOf(events[1], events[3], events[4], events[5]))) {
+                    val bumps = obstacles.filter { it.properties.eventType == "speed_bump" }
+                        .sortedBy { it.geometry.coordinates[0].jsonPrimitive.double }
+                    assertEquals(3, bumps.map { it.geometry }.distinct().size)
+                    for ((marker, measured) in (potholes + bumps.last()).zip(listOf(events[1], events[3], events[4], events[5]))) {
                         val (lon, lat) = marker.geometry.coordinates.map { it.jsonPrimitive.double }
                         val (measuredLon, measuredLat) = measured.geometry.coordinates.map { it.jsonPrimitive.double }
                         assertTrue(abs(lon - measuredLon) <= 0.00003, "Projected longitude for ${marker.id}")
