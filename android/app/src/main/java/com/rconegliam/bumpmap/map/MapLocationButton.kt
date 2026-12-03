@@ -102,14 +102,19 @@ private fun updateLocationComponent(context: Context, map: MapLibreMap, style: S
             .backgroundStaleTintColor(Color.TRANSPARENT)
             .foregroundStaleTintColor(Color.GRAY)
             .build()
+        val engine = DrivingLocationEngine(LocationEngineDefault.getDefaultLocationEngine(context)) { hasHeading ->
+            val precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            val mode = if (hasHeading && precise) RenderMode.GPS else RenderMode.NORMAL
+            if (component.renderMode != mode) component.renderMode = mode
+        }
         component.activateLocationComponent(
             LocationComponentActivationOptions.builder(context, style)
                 .locationComponentOptions(options)
-                .locationEngine(DrivingLocationEngine(LocationEngineDefault.getDefaultLocationEngine(context)))
+                .locationEngine(engine)
                 .locationEngineRequest(request)
                 .build(),
         )
-        component.renderMode = RenderMode.GPS
     }
     if (!component.isLocationComponentEnabled) component.isLocationComponentEnabled = true
     if (follow) component.cameraMode = CameraMode.TRACKING

@@ -23,6 +23,15 @@ class DrivingHeadingTest {
     }
 
     @Test
+    fun keepsUnknownBearingDistinctFromDueNorth() {
+        val heading = DrivingHeading()
+        val parked = GeoPoint(0.0, 0.0)
+        assertNull(heading.update(parked, 1L, 2f, null))
+        assertNull(heading.update(parked, 2L, 2f, null))
+        assertEquals(0f, heading.update(parked, 3L, 2f, 0f))
+    }
+
+    @Test
     fun infersCourseAcrossAntimeridianAndRetainsItDuringDrift() {
         val heading = DrivingHeading()
         assertNull(heading.update(GeoPoint(0.0, 179.999), 1, 10f, null))

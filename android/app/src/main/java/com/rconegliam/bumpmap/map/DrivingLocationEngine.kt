@@ -11,7 +11,10 @@ import org.maplibre.android.location.engine.LocationEngineRequest
 import org.maplibre.android.location.engine.LocationEngineResult
 
 @SuppressLint("MissingPermission")
-internal class DrivingLocationEngine(private val engine: LocationEngine) : LocationEngine by engine {
+internal class DrivingLocationEngine(
+    private val engine: LocationEngine,
+    private val onHeadingAvailable: (Boolean) -> Unit,
+) : LocationEngine by engine {
     private val callbacks = mutableMapOf<LocationEngineCallback<LocationEngineResult>, LocationEngineCallback<LocationEngineResult>>()
 
     override fun requestLocationUpdates(
@@ -19,7 +22,11 @@ internal class DrivingLocationEngine(private val engine: LocationEngine) : Locat
         callback: LocationEngineCallback<LocationEngineResult>,
         looper: Looper?,
     ) {
-        engine.requestLocationUpdates(request, callbacks.getOrPut(callback) { withHeading(callback) }, looper)
+        val listener = callbacks.getOrPut(callback) {
+            onHeadingAvailable(false)
+            withHeading(callback)
+        }
+        engine.requestLocationUpdates(request, listener, looper)
     }
 
     override fun removeLocationUpdates(callback: LocationEngineCallback<LocationEngineResult>) {
@@ -36,7 +43,7 @@ internal class DrivingLocationEngine(private val engine: LocationEngine) : Locat
             override fun onSuccess(result: LocationEngineResult) {
                 if (callbacks[callback] !== this) return
                 val fix = result.lastLocation ?: return callback.onSuccess(result)
-                if (fix.elapsedRealtimeNanos < startedAtNs) return callback.onSuccess(result)
+                if (fix.elapsedRealtimeNanos < startedAtNs) return
                 val gpsBearing = if (fix.hasBearing()) fix.bearing else null
                 val bearing = heading.update(
                     GeoPoint(fix.latitude, fix.longitude),
@@ -46,6 +53,8 @@ internal class DrivingLocationEngine(private val engine: LocationEngine) : Locat
                 )
                 if (bearing == null || bearing == gpsBearing) callback.onSuccess(result)
                 else callback.onSuccess(LocationEngineResult.create(Location(fix).apply { this.bearing = bearing }))
+                // Switch modes after MapLibre has accepted the bearing on the updated fix.
+                onHeadingAvailable(bearing != null)
             }
 
             override fun onFailure(exception: Exception) {
