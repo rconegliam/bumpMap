@@ -14,6 +14,15 @@ class DrivingHeadingTest {
     }
 
     @Test
+    fun doesNotInferCourseAcrossAnInterruptionInLiveFixes() {
+        val heading = DrivingHeading()
+        assertEquals(270f, heading.update(GeoPoint(0.0, 0.0), 1L, 2f, 270f))
+        assertNull(heading.update(GeoPoint(0.0, 0.05), 10_000_000_000L, 2f, null))
+        assertNull(heading.update(GeoPoint(0.0, 0.05), 11_000_000_000L, 2f, null))
+        assertEquals(90f, heading.update(GeoPoint(0.0, 0.051), 12_000_000_000L, 2f, null))
+    }
+
+    @Test
     fun infersCourseAcrossAntimeridianAndRetainsItDuringDrift() {
         val heading = DrivingHeading()
         assertNull(heading.update(GeoPoint(0.0, 179.999), 1, 10f, null))

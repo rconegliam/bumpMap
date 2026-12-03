@@ -6,6 +6,8 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
+private const val MAX_FIX_GAP_NS = 5_000_000_000L
+
 internal class DrivingHeading {
     private var anchor: GeoPoint? = null
     private var anchorAccuracyM = 0f
@@ -14,12 +16,12 @@ internal class DrivingHeading {
 
     fun update(point: GeoPoint, timeNs: Long, accuracyM: Float, gpsBearing: Float?): Float? {
         if (timeNs <= latestTimeNs) return bearing
+        val previous = anchor?.takeIf { timeNs - latestTimeNs <= MAX_FIX_GAP_NS }
         latestTimeNs = timeNs
-        val previous = anchor
         if (gpsBearing != null || previous == null ||
             Geo.distanceM(previous, point) > maxOf(1f, accuracyM, anchorAccuracyM)
         ) {
-            bearing = gpsBearing ?: previous?.let { course(it, point) } ?: bearing
+            bearing = gpsBearing ?: previous?.let { course(it, point) }
             anchor = point
             anchorAccuracyM = accuracyM
         }

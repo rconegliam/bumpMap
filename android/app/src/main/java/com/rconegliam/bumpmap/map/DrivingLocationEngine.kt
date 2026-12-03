@@ -3,6 +3,7 @@ package com.rconegliam.bumpmap.map
 import android.annotation.SuppressLint
 import android.location.Location
 import android.os.Looper
+import android.os.SystemClock
 import com.rconegliam.bumpmap.detection.GeoPoint
 import org.maplibre.android.location.engine.LocationEngine
 import org.maplibre.android.location.engine.LocationEngineCallback
@@ -11,12 +12,7 @@ import org.maplibre.android.location.engine.LocationEngineResult
 
 @SuppressLint("MissingPermission")
 internal class DrivingLocationEngine(private val engine: LocationEngine) : LocationEngine by engine {
-    private val heading = DrivingHeading()
     private val callbacks = mutableMapOf<LocationEngineCallback<LocationEngineResult>, LocationEngineCallback<LocationEngineResult>>()
-
-    override fun getLastLocation(callback: LocationEngineCallback<LocationEngineResult>) {
-        engine.getLastLocation(withHeading(callback))
-    }
 
     override fun requestLocationUpdates(
         request: LocationEngineRequest,
@@ -30,10 +26,17 @@ internal class DrivingLocationEngine(private val engine: LocationEngine) : Locat
         callbacks.remove(callback)?.let(engine::removeLocationUpdates)
     }
 
-    private fun withHeading(callback: LocationEngineCallback<LocationEngineResult>) =
-        object : LocationEngineCallback<LocationEngineResult> {
+    private fun withHeading(
+        callback: LocationEngineCallback<LocationEngineResult>,
+    ): LocationEngineCallback<LocationEngineResult> {
+        // The delegated last-known location is used for positioning only.
+        val startedAtNs = SystemClock.elapsedRealtimeNanos()
+        val heading = DrivingHeading()
+        return object : LocationEngineCallback<LocationEngineResult> {
             override fun onSuccess(result: LocationEngineResult) {
+                if (callbacks[callback] !== this) return
                 val fix = result.lastLocation ?: return callback.onSuccess(result)
+                if (fix.elapsedRealtimeNanos < startedAtNs) return callback.onSuccess(result)
                 val gpsBearing = if (fix.hasBearing()) fix.bearing else null
                 val bearing = heading.update(
                     GeoPoint(fix.latitude, fix.longitude),
@@ -45,6 +48,9 @@ internal class DrivingLocationEngine(private val engine: LocationEngine) : Locat
                 else callback.onSuccess(LocationEngineResult.create(Location(fix).apply { this.bearing = bearing }))
             }
 
-            override fun onFailure(exception: Exception) = callback.onFailure(exception)
+            override fun onFailure(exception: Exception) {
+                if (callbacks[callback] === this) callback.onFailure(exception)
+            }
         }
+    }
 }
