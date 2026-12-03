@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,8 +27,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rconegliam.bumpmap.R
 import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.LocationComponentOptions
+import org.maplibre.android.location.engine.LocationEngineDefault
 import org.maplibre.android.location.engine.LocationEngineRequest
 import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 
@@ -92,9 +96,20 @@ private fun updateLocationComponent(context: Context, map: MapLibreMap, style: S
         val request = LocationEngineRequest.Builder(1_000L)
             .setPriority(LocationEngineRequest.PRIORITY_HIGH_ACCURACY)
             .build()
+        val options = LocationComponentOptions.builder(context)
+            .gpsDrawable(R.drawable.map_car_triangle)
+            .backgroundTintColor(Color.TRANSPARENT)
+            .backgroundStaleTintColor(Color.TRANSPARENT)
+            .foregroundStaleTintColor(Color.GRAY)
+            .build()
         component.activateLocationComponent(
-            LocationComponentActivationOptions.builder(context, style).locationEngineRequest(request).build(),
+            LocationComponentActivationOptions.builder(context, style)
+                .locationComponentOptions(options)
+                .locationEngine(DrivingLocationEngine(LocationEngineDefault.getDefaultLocationEngine(context)))
+                .locationEngineRequest(request)
+                .build(),
         )
+        component.renderMode = RenderMode.GPS
     }
     if (!component.isLocationComponentEnabled) component.isLocationComponentEnabled = true
     if (follow) component.cameraMode = CameraMode.TRACKING

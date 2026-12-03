@@ -1,0 +1,25 @@
+package com.rconegliam.bumpmap.map
+
+import com.rconegliam.bumpmap.detection.GeoPoint
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class DrivingHeadingTest {
+    @Test
+    fun usesGpsBearingInsteadOfCourseBetweenFixes() {
+        val heading = DrivingHeading()
+        assertNull(heading.update(GeoPoint(0.0, 0.0), 1, 2f, null))
+        assertEquals(180f, heading.update(GeoPoint(0.0, 0.001), 2, 2f, 180f))
+    }
+
+    @Test
+    fun infersCourseAcrossAntimeridianAndRetainsItDuringDrift() {
+        val heading = DrivingHeading()
+        assertNull(heading.update(GeoPoint(0.0, 179.999), 1, 10f, null))
+        assertEquals(90f, heading.update(GeoPoint(0.0, -179.999), 2, 10f, null))
+        assertEquals(90f, heading.update(GeoPoint(0.00001, -179.999), 3, 10f, null))
+        assertEquals(90f, heading.update(GeoPoint(0.0, 179.999), 1, 10f, 270f))
+        assertEquals(270f, heading.update(GeoPoint(0.0, 179.999), 4, 10f, null))
+    }
+}
