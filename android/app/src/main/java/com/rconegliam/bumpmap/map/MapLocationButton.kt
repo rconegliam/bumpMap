@@ -92,14 +92,13 @@ internal fun MapLocationButton(
     DisposableEffect(map, style, mapSize, permissionGranted, followMode, initialZoom, orientation) {
         if (map == null) return@DisposableEffect onDispose {}
         val follow = permissionGranted && followMode.isFollowing
-        val allowsRotation = orientation.allowsRotation(follow)
+        val allowsRotation = orientation.allowsRotation
         map.uiSettings.isRotateGesturesEnabled = allowsRotation
         map.uiSettings.isCompassEnabled = allowsRotation
         if (orientation == MapOrientation.NORTH_UP && map.cameraPosition.bearing != 0.0) {
             map.moveCamera(CameraUpdateFactory.bearingTo(0.0))
         }
         if (style == null) return@DisposableEffect onDispose {}
-        val cameraMode = orientation.cameraMode(follow)
         val focalPoint = if (follow && mapSize != IntSize.Zero) {
             PointF(mapSize.width / 2f, mapSize.height / 2f)
         } else null
@@ -107,7 +106,7 @@ internal fun MapLocationButton(
             map.moveCamera(CameraUpdateFactory.zoomTo(initialZoom))
             initialZoomApplied = true
         }
-        updateLocationComponent(context, map, style, cameraMode)
+        updateLocationComponent(context, map, style, follow)
         map.uiSettings.isScrollGesturesEnabled = !follow
         map.uiSettings.focalPoint = focalPoint
         if (!follow) return@DisposableEffect onDispose {}
@@ -117,9 +116,9 @@ internal fun MapLocationButton(
             // MapLibre dismisses tracking before resetting north. Wait for that animation
             // before recentering so the user can reset north without turning off follow.
             if (component.isLocationComponentActivated && component.isLocationComponentEnabled &&
-                component.cameraMode != cameraMode && hasMapLocationPermission(context)
+                component.cameraMode != CameraMode.TRACKING && hasMapLocationPermission(context)
             ) {
-                component.cameraMode = cameraMode
+                component.cameraMode = CameraMode.TRACKING
                 map.uiSettings.focalPoint = focalPoint
             }
         }
@@ -156,7 +155,7 @@ private fun hasMapLocationPermission(context: Context): Boolean = locationPermis
 }
 
 @SuppressLint("MissingPermission")
-private fun updateLocationComponent(context: Context, map: MapLibreMap, style: Style, cameraMode: Int) {
+private fun updateLocationComponent(context: Context, map: MapLibreMap, style: Style, follow: Boolean) {
     val component = map.locationComponent
     if (!hasMapLocationPermission(context)) {
         if (component.isLocationComponentActivated) {
@@ -190,8 +189,9 @@ private fun updateLocationComponent(context: Context, map: MapLibreMap, style: S
         )
     }
     if (!component.isLocationComponentEnabled) component.isLocationComponentEnabled = true
-    if (component.cameraMode != cameraMode) {
-        if (cameraMode == CameraMode.NONE) map.cancelTransitions()
-        component.cameraMode = cameraMode
+    val mode = if (follow) CameraMode.TRACKING else CameraMode.NONE
+    if (component.cameraMode != mode) {
+        if (!follow) map.cancelTransitions()
+        component.cameraMode = mode
     }
 }

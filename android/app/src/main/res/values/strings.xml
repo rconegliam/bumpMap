@@ -21,7 +21,6 @@
     <string name="map_orientation">Map orientation</string>
     <string name="map_orientation_free">Free rotation</string>
     <string name="map_orientation_north">North up</string>
-    <string name="map_orientation_heading">Direction of travel</string>
     <string name="map_location_permission_denied">Allow location access to show your position on the map.</string>
     <string name="map_zoom_for_more">Zoom in to see more shared roads.</string>
     <string name="map_mean_speed_value">Average speed %1$.1f km/h</string>
