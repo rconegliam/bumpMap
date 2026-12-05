@@ -1,33 +1,30 @@
 package com.rconegliam.bumpmap.detection
 
 import android.content.Context
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import java.io.File
+import java.io.IOException
+import java.util.UUID
 
-/**
- * Detected segments and events, one GeoJSON feature per line, one file per recording. Kept even when
- * the (much larger) CSV recording is deleted, so the map keeps the results.
- */
-object DetectionStore {
+internal const val SUMMARY_PREFIX = "bumpmap_summary_"
+
+/** Stages derived observations for upload, including detections left by earlier app versions. */
+internal object DetectionStore {
     private const val DIR = "detections"
-    private val mutableVersion = MutableStateFlow(0)
 
-    /** Changes whenever new detections are written. */
-    val version: StateFlow<Int> = mutableVersion.asStateFlow()
+    fun newSummary(context: Context, tripId: UUID, block: Int): File =
+        File(dir(context), "$SUMMARY_PREFIX${tripId}_$block.ndjson").also {
+            if (!it.createNewFile()) throw IOException("Summary file already exists")
+        }
 
-    fun fileFor(context: Context, recordingName: String): File =
-        File(dir(context), recordingName.substringBeforeLast('.') + ".ndjson")
-
-    fun notifyChanged() = mutableVersion.update { it + 1 }
-
-    fun loadFeatures(context: Context): List<String> =
+    fun list(context: Context): List<File> =
         dir(context).listFiles { file -> file.extension == "ndjson" }
+            ?.toList()
             .orEmpty()
-            .sortedBy { it.name }
-            .flatMap { file -> file.readLines().filter { it.startsWith("{") && it.endsWith("}") } }
 
     private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 }
+
+internal fun File.isRecordingSummary() = extension == "ndjson" && name.startsWith(SUMMARY_PREFIX)
+
+/** All blocks of a trip have one recording ID, but each block has its own observation IDs. */
+internal fun File.summaryTripName() = nameWithoutExtension.substringBeforeLast('_')

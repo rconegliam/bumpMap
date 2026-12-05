@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.rconegliam.bumpmap.R
+import com.rconegliam.bumpmap.map.MapFollowMode
 import com.rconegliam.bumpmap.map.MapScreen
 import com.rconegliam.bumpmap.recorder.RecordScreen
 import com.rconegliam.bumpmap.settings.SettingsScreen
@@ -33,6 +34,7 @@ private enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
 @Composable
 fun BumpMapRoot() {
     var tab by rememberSaveable { mutableStateOf(Tab.MAP) }
+    var followMode by rememberSaveable { mutableStateOf(MapFollowMode.INITIAL) }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -49,8 +51,8 @@ fun BumpMapRoot() {
     ) { padding ->
         val modifier = Modifier.padding(padding)
         when (tab) {
-            Tab.MAP -> MapScreen(modifier)
-            Tab.RECORD -> RecordScreen(modifier)
+            Tab.MAP -> MapScreen(followMode, { followMode = it }, modifier)
+            Tab.RECORD -> RecordScreen(modifier = modifier)
             Tab.SETTINGS -> SettingsScreen(modifier)
         }
     }
