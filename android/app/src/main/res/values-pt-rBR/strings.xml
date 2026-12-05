@@ -54,6 +54,11 @@
     <string name="uploads_done">Nenhum envio pendente.</string>
     <string name="uploads_note">O app prepara um envio a cada cinco minutos e ao encerrar a gravação. O celular remove cada bloco depois que o servidor confirma o recebimento.</string>
     <string name="uploads_retry">Tentar agora</string>
+    <plurals name="map_pending_upload_blocks">
+        <item quantity="one">%1$d bloco pendente de envio</item>
+        <item quantity="many">%1$d blocos pendentes de envio</item>
+        <item quantity="other">%1$d blocos pendentes de envio</item>
+    </plurals>
 
     <string name="permission_denied">A permissão de localização é necessária para gravar trajetos.</string>
 

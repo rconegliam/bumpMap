@@ -53,6 +53,10 @@
     <string name="uploads_done">No uploads pending.</string>
     <string name="uploads_note">Measurements are queued every five minutes and when you stop recording. The phone removes each block after the server confirms it.</string>
     <string name="uploads_retry">Retry now</string>
+    <plurals name="map_pending_upload_blocks">
+        <item quantity="one">%1$d block pending upload</item>
+        <item quantity="other">%1$d blocks pending upload</item>
+    </plurals>
 
     <string name="permission_denied">Location permission is required to record drives.</string>
 
