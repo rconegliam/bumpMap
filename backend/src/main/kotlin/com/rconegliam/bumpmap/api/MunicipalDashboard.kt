@@ -45,7 +45,7 @@ private val municipalSql = """
     WITH city AS MATERIALIZED (
         SELECT id, name, geom FROM map_admin_areas WHERE level = 'city' AND id = ?
     ), measurements AS MATERIALIZED (
-        SELECT observation.geometry, observation.received_at,
+        SELECT observation.id, observation.geometry, observation.received_at,
                observation.feature->'properties'->>'recording_id' AS recording_id,
                ST_GeometryType(observation.geometry) = 'ST_LineString' AS segment
         FROM city JOIN road_observations observation
@@ -53,19 +53,58 @@ private val municipalSql = """
          AND ST_Covers(city.geom, CASE WHEN ST_GeometryType(observation.geometry) = 'ST_LineString'
                 THEN ST_LineInterpolatePoint(observation.geometry, 0.5) ELSE observation.geometry END)
         WHERE observation.feature->'properties'->>'recording_id' IS NOT NULL
-    ), features AS MATERIALIZED (
-        SELECT feature.*, way.name,
-               CASE WHEN penalty < 8 THEN 'good' WHEN penalty < 20 THEN 'fair'
-                    WHEN penalty < 40 THEN 'poor' WHEN penalty IS NOT NULL THEN 'bad' END AS quality
-        FROM city JOIN public_map_features feature
-          ON feature.geom && city.geom AND NOT feature.overview
-         AND ST_Covers(city.geom, CASE WHEN feature.event_type IS NULL
-                THEN ST_LineInterpolatePoint(feature.geom, 0.5) ELSE feature.geom END)
-        JOIN map_street_ways way ON way.id = feature.road_id
+    ), samples AS MATERIALIZED (
+        SELECT sample.*, CASE WHEN sample.penalty IS NOT NULL
+               THEN ST_Covers(city.geom, measurement.geometry) END AS fully_in_city
+        FROM measurements measurement
+        JOIN public_map_samples sample ON sample.observation_id = measurement.id
+        CROSS JOIN city
+    ), ways AS MATERIALIZED (
+        SELECT way.id, way.name, way.geom AS full_geom,
+               CASE WHEN ST_Covers(city.geom, way.geom) THEN way.geom
+                    ELSE ST_CollectionExtract(ST_Intersection(way.geom, city.geom), 2) END AS geom
+        FROM (SELECT DISTINCT road_id FROM samples) measured
+        JOIN map_street_ways way ON way.id = measured.road_id
+        CROSS JOIN city
+        WHERE way.geom && city.geom
+    ), ratings AS (
+        SELECT road_id,
+               ROUND(AVG(CASE WHEN fully_in_city THEN penalty
+                         ELSE penalty - potholes * 20::bigint - speed_bumps * 12::bigint
+                         END))::bigint AS penalty,
+               MAX(potholes) FILTER (WHERE fully_in_city) AS potholes,
+               MAX(speed_bumps) FILTER (WHERE fully_in_city) AS speed_bumps,
+               COUNT(DISTINCT recording_id)::integer AS passages
+        FROM samples GROUP BY road_id HAVING COUNT(penalty) > 0
+    ), event_groups AS (
+        SELECT road_id, event_type,
+               ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY position_m)) / 5)::bigint * 5 AS position_m,
+               FLOOR(MIN(position_m) / 5)::bigint AS anchor_bin
+        FROM city CROSS JOIN LATERAL bumpmap_public_event_groups(
+            ARRAY(SELECT id FROM ways WHERE NOT ST_IsEmpty(geom)), city.geom
+        )
+        GROUP BY road_id, event_type, group_id
+    ), events AS MATERIALIZED (
+        SELECT md5('bumpmap/road/' || road_id || '/event/' || event_type || '/' || anchor_bin)::uuid AS id,
+               road_id, way.name, event_type, ST_ClosestPoint(way.geom,
+                   ST_LineInterpolatePoint(way.full_geom::geography, LEAST(1., COALESCE(
+                       position_m / NULLIF(ST_Length(way.full_geom::geography), 0), 0)))::geometry
+               ) AS geom
+        FROM event_groups JOIN ways way ON way.id = road_id
+    ), event_counts AS (
+        SELECT road_id, COUNT(*) FILTER (WHERE event_type = 'pothole') AS potholes,
+               COUNT(*) FILTER (WHERE event_type = 'speed_bump') AS speed_bumps
+        FROM events GROUP BY road_id
     ), segments AS MATERIALIZED (
-        SELECT id, road_id, name, penalty, quality, passages, potholes, speed_bumps,
-               ST_LineInterpolatePoint(geom, 0.5) AS midpoint
-        FROM features WHERE event_type IS NULL
+        SELECT md5('bumpmap/road/' || road_id || '/segment')::uuid AS id, road_id, name, geom,
+               penalty, CASE WHEN penalty < 8 THEN 'good' WHEN penalty < 20 THEN 'fair'
+                             WHEN penalty < 40 THEN 'poor' ELSE 'bad' END AS quality,
+               passages, GREATEST(COALESCE(ratings.potholes, 0), COALESCE(event_counts.potholes, 0)) AS potholes,
+               GREATEST(COALESCE(ratings.speed_bumps, 0), COALESCE(event_counts.speed_bumps, 0)) AS speed_bumps,
+               ST_LineInterpolatePoint(ST_GeometryN(geom, 1), 0.5) AS midpoint
+        FROM ratings JOIN ways way ON way.id = road_id
+        LEFT JOIN event_counts USING (road_id)
+        WHERE NOT ST_IsEmpty(geom)
     ), ranked AS (
         SELECT id, name, penalty, quality, passages, potholes, speed_bumps,
                ST_X(midpoint) AS longitude, ST_Y(midpoint) AS latitude
@@ -76,9 +115,13 @@ private val municipalSql = """
         FROM segments GROUP BY name
         ORDER BY AVG(penalty) DESC, name COLLATE "C" LIMIT 50
     ), obstacles AS (
-        SELECT GREATEST(COALESCE(MAX(potholes), 0), COUNT(*) FILTER (WHERE event_type = 'pothole')) AS potholes,
-               GREATEST(COALESCE(MAX(speed_bumps), 0), COUNT(*) FILTER (WHERE event_type = 'speed_bump')) AS speed_bumps
-        FROM features GROUP BY road_id
+        SELECT COALESCE(segments.potholes, event_counts.potholes) AS potholes,
+               COALESCE(segments.speed_bumps, event_counts.speed_bumps) AS speed_bumps
+        FROM segments FULL JOIN event_counts USING (road_id)
+    ), features AS (
+        SELECT id, name, geom, quality, penalty, NULL::text AS event_type FROM segments
+        UNION ALL
+        SELECT id, name, geom, NULL, NULL, event_type FROM events
     )
     SELECT jsonb_build_object(
         'city', jsonb_build_object('id', city.id, 'name', city.name),

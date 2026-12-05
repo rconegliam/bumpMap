@@ -114,19 +114,22 @@ function drawOverview() {
         (360 + (lon - (east + west) / 2) * cosine * scale).toFixed(2),
         (130 + ((south + north) / 2 - lat) * scale).toFixed(2),
     ];
-    const nodes = data.map.features.map(({ geometry, properties }) => {
+    const nodes = data.map.features.flatMap(({ geometry, properties }) => {
         if (geometry.type === "Point") {
             const circle = svg("circle");
             const [x, y] = project(geometry.coordinates);
             for (const [key, value] of Object.entries({ cx: x, cy: y, r: 3, fill: colors[properties.type] })) {
                 circle.setAttribute(key, value);
             }
-            return circle;
+            return [circle];
         }
-        const line = svg("polyline");
-        line.setAttribute("points", geometry.coordinates.map(point => project(point).join(",")).join(" "));
-        line.setAttribute("stroke", colors[properties.map_quality]);
-        return line;
+        const parts = geometry.type === "MultiLineString" ? geometry.coordinates : [geometry.coordinates];
+        return parts.map(points => {
+            const line = svg("polyline");
+            line.setAttribute("points", points.map(point => project(point).join(",")).join(" "));
+            line.setAttribute("stroke", colors[properties.map_quality]);
+            return line;
+        });
     });
     const northLabel = svg("text");
     northLabel.setAttribute("x", "691");

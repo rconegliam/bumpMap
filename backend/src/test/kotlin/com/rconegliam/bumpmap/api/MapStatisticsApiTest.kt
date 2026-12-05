@@ -141,25 +141,6 @@ class MapStatisticsApiTest {
     @Test
     fun municipalDashboardScopesRankingsAndMapToOneCityWithoutExposingRecordings() = withSchema { database ->
         seedObservations(ObservationStore(database))
-        database.connection.use { connection ->
-            connection.createStatement().use { statement ->
-                statement.execute(
-                    """
-                    CREATE TABLE public_map_features (LIKE public.public_map_features INCLUDING ALL);
-                    INSERT INTO public_map_features
-                        (overview, id, road_id, geom, event_type, speed, penalty, potholes, speed_bumps, passages)
-                    SELECT false, md5(id)::uuid, id, geom, NULL, 40, id::int * 10, id::int, 1, 2
-                    FROM map_street_ways WHERE id IN ('1', '2', '3', '4');
-                    INSERT INTO public_map_features
-                        (overview, id, road_id, geom, event_type, speed)
-                    SELECT false, md5('event')::uuid, id, ST_LineInterpolatePoint(geom, 0.5), 'pothole', 30
-                    FROM map_street_ways WHERE id = '2';
-                    INSERT INTO public_map_features SELECT true, id, road_id, geom, event_type, speed,
-                        penalty, potholes, speed_bumps, passages FROM public_map_features;
-                    """.trimIndent()
-                )
-            }
-        }
         testApplication {
             application { statisticsApi(database) }
             for (path in listOf("/painel", "/painel/relatorio")) {
@@ -177,19 +158,86 @@ class MapStatisticsApiTest {
             val summary = dashboard.getValue("summary").jsonObject
             assertEquals(5 * MEASURED_KM, summary.getValue("km").jsonPrimitive.double, 0.00001)
             assertEquals(2L, summary.getValue("passages").jsonPrimitive.long)
-            assertEquals(6L, summary.getValue("potholes").jsonPrimitive.long)
+            assertEquals(1L, summary.getValue("potholes").jsonPrimitive.long)
             assertTrue(summary.getValue("last_update").jsonPrimitive.content.startsWith("20"))
             assertEquals(2L, summary.getValue("quality").jsonObject.getValue("poor").jsonPrimitive.long)
             val segments = dashboard.getValue("segments").jsonArray
-            assertEquals(listOf(30L, 20L, 10L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
+            assertEquals(listOf(37L, 21L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
             assertEquals("Shared Road", dashboard.getValue("streets").jsonArray.first()
                 .jsonObject.getValue("name").jsonPrimitive.content)
-            assertEquals(4, dashboard.getValue("map").jsonObject.getValue("features").jsonArray.size)
+            assertEquals(3, dashboard.getValue("map").jsonObject.getValue("features").jsonArray.size)
             assertTrue(!body.contains("recording_id"))
 
             val empty = Json.parseToJsonElement(client.get("$path?city=XT-01-D").bodyAsText()).jsonObject
             assertTrue(empty.getValue("segments").jsonArray.isEmpty())
             assertEquals(0, empty.getValue("summary").jsonObject.getValue("km").jsonPrimitive.double.toInt())
+        }
+    }
+
+    @Test
+    fun municipalDashboardScoresBothSidesOfABorderRoadIndependently() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute(
+                    """
+                    INSERT INTO map_street_ways VALUES (
+                        'border', 'Border Road', ST_GeomFromText('LINESTRING (0.008 0.015, 0.011 0.015)', 4326)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+        val westTrip = UUID.randomUUID().toString()
+        val eastTrip = UUID.randomUUID().toString()
+        fun segment(start: Double, end: Double, roughness: Double, speed: Double, potholes: Int, bumps: Int, trip: String) =
+            Observation(
+                "Feature", UUID.randomUUID().toString(),
+                Json.decodeFromString("""{"type":"LineString","coordinates":[[$start,0.015],[$end,0.015]]}"""),
+                ObservationProperties(
+                    kind = "segment", speedKmh = speed, quality = "good", score = 70, roughness = roughness,
+                    recordingId = trip, potholes = potholes, speedBumps = bumps,
+                ),
+            )
+        fun event(lon: Double, trip: String) = Observation(
+            "Feature", UUID.randomUUID().toString(),
+            Json.decodeFromString("""{"type":"Point","coordinates":[$lon,0.015]}"""),
+            ObservationProperties(
+                kind = "event", speedKmh = 30.0, eventType = "pothole", peak = 8.0, recordingId = trip,
+            ),
+        )
+        assertTrue(ObservationStore(database).save(listOf(
+            segment(0.0097, 0.00999, 0.5, 60.0, 1, 0, westTrip),
+            segment(0.00990, 0.01004, 0.5, 60.0, 9, 9, westTrip),
+            segment(0.01001, 0.01025, 2.5, 30.0, 2, 1, eastTrip),
+            event(0.00996, westTrip), event(0.00998, westTrip), event(0.01004, eastTrip),
+        )))
+
+        testApplication {
+            application { statisticsApi(database) }
+            for ((city, penalty, potholes, bumps) in listOf(
+                listOf("XT-01-A", "10", "1", "0"),
+                listOf("XT-01-B", "82", "2", "1"),
+            )) {
+                val response = client.get("/v1/public/map/municipal?city=$city")
+                assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+                val dashboard = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+                val summary = dashboard.getValue("summary").jsonObject
+                val road = dashboard.getValue("segments").jsonArray.single().jsonObject
+                val street = dashboard.getValue("streets").jsonArray.single().jsonObject
+                assertEquals(1L, road.getValue("passages").jsonPrimitive.long)
+                assertEquals(penalty.toLong(), road.getValue("penalty").jsonPrimitive.long)
+                for (reportRow in listOf(summary, road, street)) {
+                    assertEquals(potholes.toLong(), reportRow.getValue("potholes").jsonPrimitive.long)
+                    assertEquals(bumps.toLong(), reportRow.getValue("speed_bumps").jsonPrimitive.long)
+                }
+                val features = dashboard.getValue("map").jsonObject.getValue("features").jsonArray
+                val geometries = features.map { it.jsonObject.getValue("geometry").jsonObject }
+                val point = geometries.single { it.getValue("type").jsonPrimitive.content == "Point" }
+                val line = geometries.single { it.getValue("type").jsonPrimitive.content == "LineString" }
+                val positions = line.getValue("coordinates").jsonArray + listOf(point.getValue("coordinates"))
+                val ranges = if (city.endsWith("-A")) 0.008..0.01 else 0.01..0.011
+                assertTrue(positions.all { it.jsonArray[0].jsonPrimitive.double in ranges })
+            }
         }
     }
 
@@ -308,6 +356,17 @@ class MapStatisticsApiTest {
                 ('3', 'Shared Road',   ST_GeomFromText('LINESTRING (0.0065 0.005, 0.0075 0.005)', 4326)),
                 ('4', 'Shared Road',   ST_GeomFromText('LINESTRING (0.0145 0.005, 0.0155 0.005)', 4326)),
                 ('5', '  ',           ST_GeomFromText('LINESTRING (0.0045 0.025, 0.0055 0.025)', 4326));
+
+            CREATE TABLE public_map_samples (LIKE public.public_map_samples INCLUDING ALL);
+            CREATE TABLE public_map_features (LIKE public.public_map_features INCLUDING ALL);
+            CREATE TRIGGER match_inserted_observations
+            AFTER INSERT ON road_observations
+            REFERENCING NEW TABLE AS inserted_observations
+            FOR EACH STATEMENT EXECUTE FUNCTION bumpmap_match_inserted_observations();
+            CREATE TRIGGER refresh_public_map_after_insert
+            AFTER INSERT ON public_map_samples
+            REFERENCING NEW TABLE AS changed_samples
+            FOR EACH STATEMENT EXECUTE FUNCTION bumpmap_refresh_public_map_after_samples();
         """.trimIndent()
     }
 }

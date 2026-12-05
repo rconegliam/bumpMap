@@ -159,9 +159,11 @@ accept an optional `city` geography ID and `lang=en`. The public
 `/v1/public/map/municipal` API defaults to Barueri and returns the city
 selector options, summary, ranked tables and city-assigned map features.
 Distance includes repeat measurements; trip counts deduplicate recording IDs.
-Rankings use the same scored road segments as the public map and the full
-available history. The latest receipt date is known only for observations
-first received after migration V12.
+Rankings use the public map's scoring rules and the full history of observations
+assigned to the city. A measured line is assigned by its midpoint. A line that
+crosses the boundary contributes its pavement and speed score. Its obstacle
+totals come from detections located within the city. The latest receipt date
+is known only for observations first received after migration V12.
 
 ## Local verification
 
