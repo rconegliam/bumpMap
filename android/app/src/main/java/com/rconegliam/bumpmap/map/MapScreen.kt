@@ -1,5 +1,6 @@
 package com.rconegliam.bumpmap.map
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
@@ -115,6 +116,10 @@ internal fun MapScreen(
 ) {
     val context = LocalContext.current
     val language = currentLocale().language
+    val preferences = remember(context) { context.getSharedPreferences("map-settings", Context.MODE_PRIVATE) }
+    var orientation by remember(preferences) {
+        mutableStateOf(MapOrientation.fromPreference(preferences.getString("orientation", null)))
+    }
     val mapView = remember { MapView(context) }
     MapLifecycle(mapView)
     val recorderStatus by RecorderState.status.collectAsStateWithLifecycle()
@@ -264,8 +269,13 @@ internal fun MapScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                MapOrientationButton(orientation) {
+                    orientation = it
+                    preferences.edit().putString("orientation", it.key).apply()
+                }
                 MapLocationButton(
-                    map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio, followMode, onFollowModeChange,
+                    map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio,
+                    orientation, followMode, onFollowModeChange,
                 )
                 RecordingButton(isRecording)
             }

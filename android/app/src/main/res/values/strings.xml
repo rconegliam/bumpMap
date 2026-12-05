@@ -16,6 +16,12 @@
     <string name="map_live_segment">Current trip segment</string>
     <string name="map_shared_segment">Shared map segment</string>
     <string name="map_my_location">My location</string>
+    <string name="map_follow_on">Following your location</string>
+    <string name="map_follow_off">Not following your location</string>
+    <string name="map_orientation">Map orientation</string>
+    <string name="map_orientation_free">Free rotation</string>
+    <string name="map_orientation_north">North up</string>
+    <string name="map_orientation_heading">Direction of travel</string>
     <string name="map_location_permission_denied">Allow location access to show your position on the map.</string>
     <string name="map_zoom_for_more">Zoom in to see more shared roads.</string>
     <string name="map_mean_speed_value">Average speed %1$.1f km/h</string>

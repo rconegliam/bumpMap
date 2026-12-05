@@ -11,8 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,8 +23,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -51,6 +57,7 @@ internal fun MapLocationButton(
     mapSize: IntSize,
     recorderStatus: RecorderStatus,
     pixelRatio: Float,
+    orientation: MapOrientation,
     followMode: MapFollowMode,
     onFollowModeChange: (MapFollowMode) -> Unit,
 ) {
@@ -82,9 +89,17 @@ internal fun MapLocationButton(
     LaunchedEffect(isRecording, permissionGranted, followMode) {
         if (isRecording && permissionGranted) onFollowModeChange(followMode.onRecordingStarted())
     }
-    DisposableEffect(map, style, mapSize, permissionGranted, followMode, initialZoom) {
-        if (map == null || style == null) return@DisposableEffect onDispose {}
+    DisposableEffect(map, style, mapSize, permissionGranted, followMode, initialZoom, orientation) {
+        if (map == null) return@DisposableEffect onDispose {}
         val follow = permissionGranted && followMode.isFollowing
+        val allowsRotation = orientation.allowsRotation(follow)
+        map.uiSettings.isRotateGesturesEnabled = allowsRotation
+        map.uiSettings.isCompassEnabled = allowsRotation
+        if (orientation == MapOrientation.NORTH_UP && map.cameraPosition.bearing != 0.0) {
+            map.moveCamera(CameraUpdateFactory.bearingTo(0.0))
+        }
+        if (style == null) return@DisposableEffect onDispose {}
+        val cameraMode = orientation.cameraMode(follow)
         val focalPoint = if (follow && mapSize != IntSize.Zero) {
             PointF(mapSize.width / 2f, mapSize.height / 2f)
         } else null
@@ -92,7 +107,7 @@ internal fun MapLocationButton(
             map.moveCamera(CameraUpdateFactory.zoomTo(initialZoom))
             initialZoomApplied = true
         }
-        updateLocationComponent(context, map, style, follow)
+        updateLocationComponent(context, map, style, cameraMode)
         map.uiSettings.isScrollGesturesEnabled = !follow
         map.uiSettings.focalPoint = focalPoint
         if (!follow) return@DisposableEffect onDispose {}
@@ -102,9 +117,9 @@ internal fun MapLocationButton(
             // MapLibre dismisses tracking before resetting north. Wait for that animation
             // before recentering so the user can reset north without turning off follow.
             if (component.isLocationComponentActivated && component.isLocationComponentEnabled &&
-                component.cameraMode != CameraMode.TRACKING && hasMapLocationPermission(context)
+                component.cameraMode != cameraMode && hasMapLocationPermission(context)
             ) {
-                component.cameraMode = CameraMode.TRACKING
+                component.cameraMode = cameraMode
                 map.uiSettings.focalPoint = focalPoint
             }
         }
@@ -112,15 +127,27 @@ internal fun MapLocationButton(
         onDispose { map.removeOnCameraIdleListener(restoreTracking) }
     }
 
+    val followState = stringResource(if (followMode.isFollowing) R.string.map_follow_on else R.string.map_follow_off)
+    val colors = MaterialTheme.colorScheme
     FilledTonalIconToggleButton(
         checked = followMode.isFollowing,
+        modifier = Modifier.semantics { stateDescription = followState },
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+            containerColor = colors.surfaceVariant,
+            contentColor = colors.onSurfaceVariant,
+            checkedContainerColor = colors.primary,
+            checkedContentColor = colors.onPrimary,
+        ),
         onCheckedChange = { checked ->
             permissionGranted = hasMapLocationPermission(context)
             if (!checked || permissionGranted) onFollowModeChange(followMode.toggle())
             else permissionLauncher.launch(locationPermissions)
         },
     ) {
-        Icon(Icons.Filled.Place, contentDescription = stringResource(R.string.map_my_location))
+        Icon(
+            if (followMode.isFollowing) Icons.Filled.Place else Icons.Outlined.Place,
+            contentDescription = stringResource(R.string.map_my_location),
+        )
     }
 }
 
@@ -129,7 +156,7 @@ private fun hasMapLocationPermission(context: Context): Boolean = locationPermis
 }
 
 @SuppressLint("MissingPermission")
-private fun updateLocationComponent(context: Context, map: MapLibreMap, style: Style, follow: Boolean) {
+private fun updateLocationComponent(context: Context, map: MapLibreMap, style: Style, cameraMode: Int) {
     val component = map.locationComponent
     if (!hasMapLocationPermission(context)) {
         if (component.isLocationComponentActivated) {
@@ -163,9 +190,8 @@ private fun updateLocationComponent(context: Context, map: MapLibreMap, style: S
         )
     }
     if (!component.isLocationComponentEnabled) component.isLocationComponentEnabled = true
-    val mode = if (follow) CameraMode.TRACKING else CameraMode.NONE
-    if (component.cameraMode != mode) {
-        if (!follow) map.cancelTransitions()
-        component.cameraMode = mode
+    if (component.cameraMode != cameraMode) {
+        if (cameraMode == CameraMode.NONE) map.cancelTransitions()
+        component.cameraMode = cameraMode
     }
 }

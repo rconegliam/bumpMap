@@ -16,6 +16,12 @@
     <string name="map_live_segment">Trecho da viagem atual</string>
     <string name="map_shared_segment">Trecho do mapa compartilhado</string>
     <string name="map_my_location">Minha localização</string>
+    <string name="map_follow_on">Seguindo sua localização</string>
+    <string name="map_follow_off">Sem seguir sua localização</string>
+    <string name="map_orientation">Orientação do mapa</string>
+    <string name="map_orientation_free">Rotação livre</string>
+    <string name="map_orientation_north">Norte para cima</string>
+    <string name="map_orientation_heading">Sentido da viagem</string>
     <string name="map_location_permission_denied">Permita o acesso à localização para ver sua posição no mapa.</string>
     <string name="map_zoom_for_more">Aproxime o mapa para ver mais vias compartilhadas.</string>
     <string name="map_mean_speed_value">Velocidade média de %1$.1f km/h</string>
