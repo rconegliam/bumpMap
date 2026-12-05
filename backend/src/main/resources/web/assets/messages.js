@@ -1,5 +1,6 @@
 export const messages = {
     "pt-BR": {
+        municipalDashboard: "Painel municipal",
         language: "Idioma", title: "Qualidade das vias",
         intro: "Explore os trechos medidos pelo BumpMap e veja onde foram detectados buracos e lombadas.",
         views: "Consultas", tabMap: "Mapa", tabCities: "Cidades", tabStates: "Estados", tabCountries: "Países", tabRankings: "Rankings",
@@ -28,6 +29,7 @@ export const messages = {
         toggleAttribution: "Mostrar ou ocultar créditos", mapTitle: "Mapa",
     },
     en: {
+        municipalDashboard: "Municipal dashboard",
         language: "Language", title: "Road quality",
         intro: "Explore road sections measured by BumpMap and see where potholes and speed bumps were detected.",
         views: "Explore", tabMap: "Map", tabCities: "Cities", tabStates: "States", tabCountries: "Countries", tabRankings: "Rankings",

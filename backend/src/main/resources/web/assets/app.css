@@ -29,6 +29,7 @@ button { cursor: pointer; }
 .brand { display: inline-flex; align-items: center; gap: .55rem; color: var(--ink); font-size: 1.24rem; font-weight: 800; text-decoration: none; }
 .brand-icon { display: grid; width: 2rem; height: 2rem; place-items: center; border-radius: .6rem; background: var(--accent); color: white; }
 .languages { display: flex; gap: .25rem; }
+.municipal-link { align-self: center; color: var(--accent); font-size: .875rem; font-weight: 700; margin-inline-end: .5rem; }
 .languages button, #refresh {
     background: white;
     border: 1px solid var(--edge);

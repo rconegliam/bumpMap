@@ -1,13 +1,8 @@
 import { messages } from "./messages.js";
 import { createRoutePlanner } from "./routes.js";
 import { createStatistics } from "./statistics.js";
+import { addObservationLayers, isEvent, isSegment, source, styleUrl } from "./observation-layers.js";
 
-const styleUrl = "https://tiles.openfreemap.org/styles/liberty";
-const source = "observations";
-const colors = {
-    good: "#2e7d32", fair: "#f9a825", poor: "#ef6c00", bad: "#c62828",
-    pothole: "#212121", speed_bump: "#1565c0",
-};
 const quality = new Set(["good", "fair", "poor", "bad"]);
 const eventTypes = new Set(["pothole", "speed_bump"]);
 const pilotBounds = [[-46.89, -23.60], [-46.61, -23.48]];
@@ -254,27 +249,7 @@ function updateLayers() {
     map.setLayoutProperty("road-speeds", "visibility", speedToggle.checked ? "visible" : "none");
 }
 
-const isSegment = ["==", ["get", "kind"], "segment"];
-const isEvent = ["==", ["get", "kind"], "event"];
-
-function addObservationLayers() {
-    map.addSource(source, { type: "geojson", data: collection([]) });
-    map.addLayer({
-        id: "measured-roads", source, type: "line", filter: isSegment,
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: {
-            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 7],
-            "line-color": ["match", ["get", "map_quality"],
-                "good", colors.good, "fair", colors.fair, "poor", colors.poor, "bad", colors.bad, "#777"],
-        },
-    });
-    map.addLayer({
-        id: "road-events", source, type: "circle", filter: isEvent,
-        paint: {
-            "circle-radius": 6, "circle-stroke-width": 2, "circle-stroke-color": "#fff",
-            "circle-color": ["match", ["get", "type"], "speed_bump", colors.speed_bump, colors.pothole],
-        },
-    });
+function addSpeedLayer() {
     map.addLayer({
         id: "road-speeds", source, type: "symbol", filter: isSegment,
         paint: { "text-color": "#000", "text-halo-color": "#fff", "text-halo-width": 2 },
@@ -309,7 +284,8 @@ function initMap() {
         }
     });
     map.on("load", () => {
-        addObservationLayers();
+        addObservationLayers(map, collection([]));
+        addSpeedLayer();
         mapReady = true;
         routePlanner = createRoutePlanner({
             root: document.querySelector("#route-planner"),

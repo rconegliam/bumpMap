@@ -131,6 +131,7 @@ internal fun Application.bumpMapApi(
         val publicReads = PublicReads()
         publicMapRoutes(store, publicReads)
         mapStatisticsRoutes(store, publicReads)
+        municipalDashboardRoutes(store, publicReads)
         routingRoutes(routingProvider, public = true)
         installations?.let(::installationRoutes)
         if (objectArchive != null) {

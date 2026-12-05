@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -135,6 +136,61 @@ class MapStatisticsApiTest {
 
     private fun Application.statisticsApi(database: DataSource) {
         bumpMapApi(ObservationStore(database), RecordingStore(database), WRITE_TOKEN, READ_TOKEN)
+    }
+
+    @Test
+    fun municipalDashboardScopesRankingsAndMapToOneCityWithoutExposingRecordings() = withSchema { database ->
+        seedObservations(ObservationStore(database))
+        database.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute(
+                    """
+                    CREATE TABLE public_map_features (LIKE public.public_map_features INCLUDING ALL);
+                    INSERT INTO public_map_features
+                        (overview, id, road_id, geom, event_type, speed, penalty, potholes, speed_bumps, passages)
+                    SELECT false, md5(id)::uuid, id, geom, NULL, 40, id::int * 10, id::int, 1, 2
+                    FROM map_street_ways WHERE id IN ('1', '2', '3', '4');
+                    INSERT INTO public_map_features
+                        (overview, id, road_id, geom, event_type, speed)
+                    SELECT false, md5('event')::uuid, id, ST_LineInterpolatePoint(geom, 0.5), 'pothole', 30
+                    FROM map_street_ways WHERE id = '2';
+                    INSERT INTO public_map_features SELECT true, id, road_id, geom, event_type, speed,
+                        penalty, potholes, speed_bumps, passages FROM public_map_features;
+                    """.trimIndent()
+                )
+            }
+        }
+        testApplication {
+            application { statisticsApi(database) }
+            for (path in listOf("/painel", "/painel/relatorio")) {
+                val page = client.get(path)
+                assertEquals(HttpStatusCode.OK, page.status)
+                assertTrue(page.bodyAsText().contains("Top 50 piores trechos"))
+            }
+            val path = "/v1/public/map/municipal"
+            assertEquals(HttpStatusCode.BadRequest, client.get("$path?city=%25").status)
+            assertEquals(HttpStatusCode.NotFound, client.get("$path?city=XT-01").status)
+            val response = client.get("$path?city=XT-01-A")
+            assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+            val body = response.bodyAsText()
+            val dashboard = Json.parseToJsonElement(body).jsonObject
+            val summary = dashboard.getValue("summary").jsonObject
+            assertEquals(5 * MEASURED_KM, summary.getValue("km").jsonPrimitive.double, 0.00001)
+            assertEquals(2L, summary.getValue("passages").jsonPrimitive.long)
+            assertEquals(6L, summary.getValue("potholes").jsonPrimitive.long)
+            assertTrue(summary.getValue("last_update").jsonPrimitive.content.startsWith("20"))
+            assertEquals(2L, summary.getValue("quality").jsonObject.getValue("poor").jsonPrimitive.long)
+            val segments = dashboard.getValue("segments").jsonArray
+            assertEquals(listOf(30L, 20L, 10L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
+            assertEquals("Shared Road", dashboard.getValue("streets").jsonArray.first()
+                .jsonObject.getValue("name").jsonPrimitive.content)
+            assertEquals(4, dashboard.getValue("map").jsonObject.getValue("features").jsonArray.size)
+            assertTrue(!body.contains("recording_id"))
+
+            val empty = Json.parseToJsonElement(client.get("$path?city=XT-01-D").bodyAsText()).jsonObject
+            assertTrue(empty.getValue("segments").jsonArray.isEmpty())
+            assertEquals(0, empty.getValue("summary").jsonObject.getValue("km").jsonPrimitive.double.toInt())
+        }
     }
 
     private suspend fun HttpClient.statistics(query: String): MapStatisticsPage {
