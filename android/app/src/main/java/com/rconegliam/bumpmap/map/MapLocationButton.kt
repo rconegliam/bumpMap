@@ -5,12 +5,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.PointF
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -41,14 +43,20 @@ private val locationPermissions = arrayOf(
 )
 
 @Composable
-internal fun MapLocationButton(map: MapLibreMap?, style: Style?, isRecording: Boolean) {
+internal fun MapLocationButton(
+    map: MapLibreMap?,
+    style: Style?,
+    mapSize: IntSize,
+    isRecording: Boolean,
+    followMode: MapFollowMode,
+    onFollowModeChange: (MapFollowMode) -> Unit,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var permissionGranted by remember(context) { mutableStateOf(hasMapLocationPermission(context)) }
-    var followRequested by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionGranted = hasMapLocationPermission(context)
-        if (permissionGranted) followRequested = true
+        if (permissionGranted) onFollowModeChange(MapFollowMode.FOLLOWING)
         else Toast.makeText(context, R.string.map_location_permission_denied, Toast.LENGTH_SHORT).show()
     }
 
@@ -62,18 +70,25 @@ internal fun MapLocationButton(map: MapLibreMap?, style: Style?, isRecording: Bo
     LaunchedEffect(isRecording) {
         // Recording may have granted precise location in its own permission prompt.
         permissionGranted = hasMapLocationPermission(context)
-        if (isRecording) followRequested = true
     }
-    LaunchedEffect(map, style, permissionGranted, followRequested) {
+    LaunchedEffect(isRecording, permissionGranted, followMode) {
+        if (isRecording && permissionGranted) onFollowModeChange(followMode.onRecordingStarted())
+    }
+    LaunchedEffect(map, style, mapSize, permissionGranted, followMode) {
         if (map == null || style == null) return@LaunchedEffect
-        updateLocationComponent(context, map, style, followRequested)
-        if (followRequested && permissionGranted) followRequested = false
+        val follow = permissionGranted && followMode.isFollowing
+        updateLocationComponent(context, map, style, follow)
+        map.uiSettings.isScrollGesturesEnabled = !follow
+        map.uiSettings.focalPoint = if (follow && mapSize != IntSize.Zero) {
+            PointF(mapSize.width / 2f, mapSize.height / 2f)
+        } else null
     }
 
-    FilledTonalIconButton(
-        onClick = {
+    FilledTonalIconToggleButton(
+        checked = followMode.isFollowing,
+        onCheckedChange = { checked ->
             permissionGranted = hasMapLocationPermission(context)
-            if (permissionGranted) followRequested = true
+            if (!checked || permissionGranted) onFollowModeChange(followMode.toggle())
             else permissionLauncher.launch(locationPermissions)
         },
     ) {
@@ -89,7 +104,10 @@ private fun hasMapLocationPermission(context: Context): Boolean = locationPermis
 private fun updateLocationComponent(context: Context, map: MapLibreMap, style: Style, follow: Boolean) {
     val component = map.locationComponent
     if (!hasMapLocationPermission(context)) {
-        if (component.isLocationComponentActivated) component.isLocationComponentEnabled = false
+        if (component.isLocationComponentActivated) {
+            component.cameraMode = CameraMode.NONE
+            component.isLocationComponentEnabled = false
+        }
         return
     }
     if (!component.isLocationComponentActivated) {
@@ -117,5 +135,9 @@ private fun updateLocationComponent(context: Context, map: MapLibreMap, style: S
         )
     }
     if (!component.isLocationComponentEnabled) component.isLocationComponentEnabled = true
-    if (follow) component.cameraMode = CameraMode.TRACKING
+    val mode = if (follow) CameraMode.TRACKING else CameraMode.NONE
+    if (component.cameraMode != mode) {
+        if (!follow) map.cancelTransitions()
+        component.cameraMode = mode
+    }
 }

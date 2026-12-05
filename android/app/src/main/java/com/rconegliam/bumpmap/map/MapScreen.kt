@@ -31,8 +31,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -100,7 +102,11 @@ private enum class MapFilter(val label: Int, val event: EventType?, val count: S
 }
 
 @Composable
-fun MapScreen(modifier: Modifier = Modifier) {
+internal fun MapScreen(
+    followMode: MapFollowMode,
+    onFollowModeChange: (MapFollowMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val language = currentLocale().language
     val mapView = remember { MapView(context) }
@@ -109,6 +115,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
     val isRecording by remember(recorderStatus) { derivedStateOf { recorderStatus.value.isRecording } }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
     var pilotViewport by remember { mutableStateOf<PilotViewport?>(null) }
     var unavailable by remember { mutableStateOf(false) }
     val viewport = remember { MutableStateFlow<String?>(null) }
@@ -166,7 +173,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
 
     Box(modifier.fillMaxSize()) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it },
             factory = {
                 mapView.apply {
                     getMapAsync { readyMap ->
@@ -224,7 +231,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MapLocationButton(map, loadedStyle, isRecording)
+                MapLocationButton(map, loadedStyle, mapSize, isRecording, followMode, onFollowModeChange)
                 RecordingButton(isRecording)
             }
         }
