@@ -74,14 +74,30 @@ internal fun MapLocationButton(
     LaunchedEffect(isRecording, permissionGranted, followMode) {
         if (isRecording && permissionGranted) onFollowModeChange(followMode.onRecordingStarted())
     }
-    LaunchedEffect(map, style, mapSize, permissionGranted, followMode) {
-        if (map == null || style == null) return@LaunchedEffect
+    DisposableEffect(map, style, mapSize, permissionGranted, followMode) {
+        if (map == null || style == null) return@DisposableEffect onDispose {}
         val follow = permissionGranted && followMode.isFollowing
-        updateLocationComponent(context, map, style, follow)
-        map.uiSettings.isScrollGesturesEnabled = !follow
-        map.uiSettings.focalPoint = if (follow && mapSize != IntSize.Zero) {
+        val focalPoint = if (follow && mapSize != IntSize.Zero) {
             PointF(mapSize.width / 2f, mapSize.height / 2f)
         } else null
+        updateLocationComponent(context, map, style, follow)
+        map.uiSettings.isScrollGesturesEnabled = !follow
+        map.uiSettings.focalPoint = focalPoint
+        if (!follow) return@DisposableEffect onDispose {}
+
+        val component = map.locationComponent
+        val restoreTracking = MapLibreMap.OnCameraIdleListener {
+            // MapLibre dismisses tracking before resetting north. Wait for that animation
+            // before recentering so the user can reset north without turning off follow.
+            if (component.isLocationComponentActivated && component.isLocationComponentEnabled &&
+                component.cameraMode != CameraMode.TRACKING && hasMapLocationPermission(context)
+            ) {
+                component.cameraMode = CameraMode.TRACKING
+                map.uiSettings.focalPoint = focalPoint
+            }
+        }
+        map.addOnCameraIdleListener(restoreTracking)
+        onDispose { map.removeOnCameraIdleListener(restoreTracking) }
     }
 
     FilledTonalIconToggleButton(
