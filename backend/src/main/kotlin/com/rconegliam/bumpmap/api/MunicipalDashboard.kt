@@ -86,11 +86,13 @@ private val municipalSql = """
         GROUP BY road_id, event_type, group_id
     ), events AS MATERIALIZED (
         SELECT md5('bumpmap/road/' || road_id || '/event/' || event_type || '/' || anchor_bin)::uuid AS id,
-               road_id, way.name, event_type, ST_ClosestPoint(way.geom,
-                   ST_LineInterpolatePoint(way.full_geom::geography, LEAST(1., COALESCE(
-                       position_m / NULLIF(ST_Length(way.full_geom::geography), 0), 0)))::geometry
-               ) AS geom
+               road_id, way.name, event_type, snapped.point AS road_point,
+               ST_ClosestPoint(way.geom, snapped.point) AS city_point
         FROM event_groups JOIN ways way ON way.id = road_id
+        CROSS JOIN LATERAL (
+            SELECT ST_LineInterpolatePoint(way.full_geom::geography, LEAST(1., COALESCE(
+                position_m / NULLIF(ST_Length(way.full_geom::geography), 0), 0)))::geometry AS point
+        ) snapped
     ), event_counts AS (
         SELECT road_id, COUNT(*) FILTER (WHERE event_type = 'pothole') AS potholes,
                COUNT(*) FILTER (WHERE event_type = 'speed_bump') AS speed_bumps
@@ -121,7 +123,10 @@ private val municipalSql = """
     ), features AS (
         SELECT id, name, geom, quality, penalty, NULL::text AS event_type FROM segments
         UNION ALL
-        SELECT id, name, geom, NULL, NULL, event_type FROM events
+        SELECT id, name, city_point, NULL, NULL, event_type FROM events
+        -- Allow up to one display grid step at the border. More distant snaps
+        -- still count in the report but have no reliable in-city marker.
+        WHERE ST_DWithin(road_point::geography, city_point::geography, 5)
     )
     SELECT jsonb_build_object(
         'city', jsonb_build_object('id', city.id, 'name', city.name),

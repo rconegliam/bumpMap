@@ -241,6 +241,47 @@ class MapStatisticsApiTest {
         }
     }
 
+    @Test
+    fun municipalDashboardDoesNotMoveObstacleMarkersToDistantRoadSections() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute(
+                    """
+                    INSERT INTO map_street_ways VALUES (
+                        'border', 'Border Road',
+                        ST_GeomFromText('LINESTRING (0.0097 0.014, 0.0101 0.014, 0.0101 0.017)', 4326)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+        val trip = UUID.randomUUID().toString()
+        fun event(lon: Double, lat: Double) = Observation(
+            "Feature", UUID.randomUUID().toString(),
+            Json.decodeFromString("""{"type":"Point","coordinates":[$lon,$lat]}"""),
+            ObservationProperties(
+                kind = "event", speedKmh = 30.0, eventType = "pothole", peak = 8.0, recordingId = trip,
+            ),
+        )
+        // Both detections are inside Alpha. The second matches the road running
+        // outside Alpha, about 220 m from the only in-city part of that road.
+        assertTrue(ObservationStore(database).save(listOf(event(0.009999, 0.014), event(0.00998, 0.016))))
+        testApplication {
+            application { statisticsApi(database) }
+            val response = client.get("/v1/public/map/municipal?city=XT-01-A")
+            assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+            val dashboard = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            assertEquals(2L, dashboard.getValue("summary").jsonObject.getValue("potholes").jsonPrimitive.long)
+            val features = dashboard.getValue("map").jsonObject.getValue("features").jsonArray
+            assertEquals(1, features.size)
+            val geometry = features.single().jsonObject.getValue("geometry").jsonObject
+            assertEquals("Point", geometry.getValue("type").jsonPrimitive.content)
+            val position = geometry.getValue("coordinates").jsonArray
+            assertEquals(0.01, position[0].jsonPrimitive.double)
+            assertEquals(0.014, position[1].jsonPrimitive.double)
+        }
+    }
+
     private suspend fun HttpClient.statistics(query: String): MapStatisticsPage {
         val response = get("$STATISTICS_URL?$query") { bearerAuth(READ_TOKEN) }
         val body = response.bodyAsText()

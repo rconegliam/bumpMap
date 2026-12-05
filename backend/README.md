@@ -162,8 +162,10 @@ Distance includes repeat measurements; trip counts deduplicate recording IDs.
 Rankings use the public map's scoring rules and the full history of observations
 assigned to the city. A measured line is assigned by its midpoint. A line that
 crosses the boundary contributes its pavement and speed score. Its obstacle
-totals come from detections located within the city. The latest receipt date
-is known only for observations first received after migration V12.
+totals come from detections located within the city. A marker is shown when its
+rounded road position is within 5 m of the city's portion of the road. Detections
+farther away from that portion still count in the report. The latest receipt
+date is known only for observations first received after migration V12.
 
 ## Local verification
 
