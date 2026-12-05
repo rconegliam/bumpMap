@@ -12,6 +12,12 @@ internal fun Route.websiteRoutes() {
     get("/") {
         call.respondWebsiteResource("web/index.html")
     }
+    get("/painel") {
+        call.respondWebsiteResource("web/dashboard.html")
+    }
+    get("/painel/relatorio") {
+        call.respondWebsiteResource("web/dashboard.html")
+    }
     get("/assets/{path...}") {
         val segments = call.parameters.getAll("path").orEmpty()
         if (segments.isEmpty() || segments.any { segment ->

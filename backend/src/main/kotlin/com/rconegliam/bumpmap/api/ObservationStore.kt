@@ -11,6 +11,8 @@ internal class ObservationStore(private val database: DataSource) {
 
     fun publicMap(box: BoundingBox, after: UUID?): MapObservationPage = database.readPublicMap(box, after)
 
+    fun municipalDashboard(city: String) = database.readMunicipalDashboard(city)
+
     fun save(features: List<Observation>): Boolean {
         val json = Json.encodeToString(features)
         return database.connection.use { connection ->
