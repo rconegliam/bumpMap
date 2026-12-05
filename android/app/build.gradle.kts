@@ -12,8 +12,8 @@ android {
         applicationId = "com.rconegliam.bumpmap"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.2.14"
+        versionCode = 17
+        versionName = "0.2.15"
         resourceConfigurations += listOf("en", "pt-rBR")
         val apiBaseUrl = providers.gradleProperty("bumpmap.apiBaseUrl")
             .getOrElse("https://api-pilot-13fd93fa.up.railway.app")

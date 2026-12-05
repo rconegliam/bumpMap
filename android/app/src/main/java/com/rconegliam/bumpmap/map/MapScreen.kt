@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
@@ -58,6 +59,7 @@ import com.rconegliam.bumpmap.recorder.RecordingButton
 import com.rconegliam.bumpmap.sync.PilotMapApi
 import com.rconegliam.bumpmap.sync.PilotViewport
 import com.rconegliam.bumpmap.sync.RecordingSync
+import com.rconegliam.bumpmap.sync.rememberSyncState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -118,6 +120,7 @@ internal fun MapScreen(
     val recorderStatus by RecorderState.status.collectAsStateWithLifecycle()
     val isRecording = recorderStatus.isRecording
     val liveTrip by LiveTripState.trip.collectAsStateWithLifecycle()
+    val sync = rememberSyncState()
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
@@ -235,11 +238,28 @@ internal fun MapScreen(
             )
         }
         Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 24.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             selection?.let { RoadDetails(it) }
+            val pendingBlocks = sync.pending.groups
+            if (pendingBlocks > 0) {
+                Card {
+                    Column(
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            pluralStringResource(R.plurals.map_pending_upload_blocks, pendingBlocks, pendingBlocks),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        sync.message?.let {
+                            Text(stringResource(it), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
