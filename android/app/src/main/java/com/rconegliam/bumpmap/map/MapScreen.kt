@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -242,20 +244,31 @@ internal fun MapScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            selection?.let { RoadDetails(it) }
             val pendingBlocks = sync.pending.groups
-            if (pendingBlocks > 0) {
-                Card {
-                    Column(
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            pluralStringResource(R.plurals.map_pending_upload_blocks, pendingBlocks, pendingBlocks),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        sync.message?.let {
-                            Text(stringResource(it), style = MaterialTheme.typography.bodySmall)
+            if (selection != null || pendingBlocks > 0) {
+                // Reserve space for the buttons before measuring the cards.
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    selection?.let { RoadDetails(it) }
+                    if (pendingBlocks > 0) {
+                        Card {
+                            Column(
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    pluralStringResource(
+                                        R.plurals.map_pending_upload_blocks, pendingBlocks, pendingBlocks,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                sync.message?.let {
+                                    Text(stringResource(it), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                     }
                 }
