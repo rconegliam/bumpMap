@@ -80,7 +80,6 @@ import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
-import org.maplibre.geojson.LineString
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val VIEWPORT_REFRESH_DELAY_MS = 1_500L
@@ -128,7 +127,7 @@ internal fun MapScreen(
     var filter by rememberSaveable { mutableStateOf(MapFilter.ALL) }
     var speedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val showSpeed = speedPreference ?: isRecording
-    var selection by remember { mutableStateOf<RoadMapMetrics?>(null) }
+    var selection by remember(isRecording) { mutableStateOf<RoadSelection?>(null) }
     val tapRadius = with(LocalDensity.current) { 12.dp.toPx() }
     val features = remember(pilotViewport) {
         pilotViewport?.features.orEmpty().distinctBy { it.id() }.onEach { feature ->
@@ -168,12 +167,12 @@ internal fun MapScreen(
     LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
         loadedStyle?.applyFilters(filter, showSpeed, isRecording)
     }
-    DisposableEffect(map, tapRadius) {
+    DisposableEffect(map, tapRadius, isRecording) {
         val currentMap = map ?: return@DisposableEffect onDispose {}
         val idleListener = MapLibreMap.OnCameraIdleListener { viewport.value = currentMap.viewportBbox() }
         val clickListener = MapLibreMap.OnMapClickListener { position ->
             val pixel = currentMap.projection.toScreenLocation(position)
-            selection = currentMap.nearestRoad(pixel, tapRadius)
+            selection = currentMap.nearestRoad(pixel, tapRadius, isRecording)
             selection != null
         }
         currentMap.addOnMapClickListener(clickListener)
@@ -254,27 +253,20 @@ internal fun MapScreen(
     }
 }
 
-private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float): RoadMapMetrics? {
+private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float, isRecording: Boolean): RoadSelection? {
     val area = RectF(pixel.x - radius, pixel.y - radius, pixel.x + radius, pixel.y + radius)
-    val candidates = queryRenderedFeatures(area, DetectionLayers.SHARED.segments)
-    var nearest: RoadMapMetrics? = null
-    var bestDistance = radius.toDouble()
-    for (feature in candidates) {
-        val metrics = RoadMapMetrics.from(feature) ?: continue
-        val line = feature.geometry() as LineString
+    val candidates = if (isRecording) {
+        queryRenderedFeatures(area, DetectionLayers.LIVE.segments, DetectionLayers.SHARED.segments)
+    } else queryRenderedFeatures(area, DetectionLayers.SHARED.segments)
+    return nearestRoad(candidates, radius.toDouble()) { line ->
         val points = line.coordinates().map { projection.toScreenLocation(LatLng(it.latitude(), it.longitude())) }
-        val distance = points.zipWithNext { a, b ->
+        points.zipWithNext { a, b ->
             Geo.distanceToSegment(
                 (a.x - pixel.x).toDouble(), (a.y - pixel.y).toDouble(),
                 (b.x - pixel.x).toDouble(), (b.y - pixel.y).toDouble(),
             )
-        }.minOrNull() ?: continue
-        if (distance < bestDistance) {
-            bestDistance = distance
-            nearest = metrics
-        }
+        }.minOrNull() ?: Double.POSITIVE_INFINITY
     }
-    return nearest
 }
 
 private fun MapLibreMap.viewportBbox(): String? {
@@ -336,13 +328,17 @@ private fun MapControls(
 }
 
 @Composable
-private fun RoadDetails(metrics: RoadMapMetrics) {
+private fun RoadDetails(selection: RoadSelection) {
     Card {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LegendRow(ComposeColor(metrics.quality.color), stringResource(metrics.quality.labelRes), isLine = true)
-            Text(stringResource(R.string.map_mean_speed_value, metrics.meanSpeedKmh))
-            Text(stringResource(R.string.map_obstacle_counts, metrics.potholes, metrics.speedBumps))
-            Text(stringResource(R.string.map_penalty_points, metrics.penaltyPoints))
+            val source = if (selection.isLive) R.string.map_live_segment else R.string.map_shared_segment
+            Text(stringResource(source), style = MaterialTheme.typography.labelMedium)
+            LegendRow(ComposeColor(selection.quality.color), stringResource(selection.quality.labelRes), isLine = true)
+            Text(stringResource(R.string.map_mean_speed_value, selection.meanSpeedKmh))
+            selection.sharedMetrics?.let { metrics ->
+                Text(stringResource(R.string.map_obstacle_counts, metrics.potholes, metrics.speedBumps))
+                Text(stringResource(R.string.map_penalty_points, metrics.penaltyPoints))
+            }
         }
     }
 }

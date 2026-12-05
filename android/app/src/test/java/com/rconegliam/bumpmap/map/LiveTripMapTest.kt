@@ -4,12 +4,19 @@ import com.rconegliam.bumpmap.detection.EventType
 import com.rconegliam.bumpmap.detection.GeoPoint
 import com.rconegliam.bumpmap.detection.MAP_QUALITY
 import com.rconegliam.bumpmap.detection.MEAN_SPEED
+import com.rconegliam.bumpmap.detection.PENALTY_POINTS
+import com.rconegliam.bumpmap.detection.POTHOLE_COUNT
 import com.rconegliam.bumpmap.detection.RoadEvent
 import com.rconegliam.bumpmap.detection.RoadQuality
 import com.rconegliam.bumpmap.detection.RoadSegment
+import com.rconegliam.bumpmap.detection.SPEED_BUMP_COUNT
+import com.rconegliam.bumpmap.recorder.LiveTrip
 import com.rconegliam.bumpmap.recorder.LiveTripBuffer
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
@@ -42,6 +49,36 @@ class LiveTripMapTest {
         assertEquals("event", marker.getStringProperty("kind"))
         assertEquals("pothole", marker.getStringProperty("type"))
         assertEquals(Point.fromLngLat(pos.lon, pos.lat), marker.geometry())
+    }
+
+    @Test
+    fun choosesTheTappedRoadAndPrefersTheDashedTripLineWhenBothAreEquallyClose() {
+        val segment = RoadSegment(
+            listOf(GeoPoint(0.0, 0.0), GeoPoint(0.0, 0.01)),
+            50.0, 10.0, 0.5, 0.6, 80, RoadQuality.GOOD,
+        )
+        val live = checkNotNull(LiveTrip(segments = listOf(segment)).toGeoJson().features()).first()
+        val shared = Feature.fromGeometry(
+            LineString.fromLngLats(listOf(Point.fromLngLat(0.0, 0.01), Point.fromLngLat(0.01, 0.01))),
+        ).apply {
+            addStringProperty(MAP_QUALITY, "poor")
+            addNumberProperty(MEAN_SPEED, 20)
+            addNumberProperty(POTHOLE_COUNT, 1)
+            addNumberProperty(SPEED_BUMP_COUNT, 0)
+            addNumberProperty(PENALTY_POINTS, 28)
+        }
+
+        fun tap(latitude: Double, features: List<Feature> = listOf(shared, live)) =
+            nearestRoad(features, 0.015) { line -> abs(line.coordinates().first().latitude() - latitude) }
+
+        assertEquals(RoadSelection(RoadQuality.GOOD, 36.0), tap(0.0))
+        assertEquals(tap(0.0), tap(0.005))
+        assertEquals(tap(0.0), tap(0.005, listOf(live, shared)))
+        val sharedSelection = checkNotNull(tap(0.01))
+        assertEquals(RoadQuality.POOR, sharedSelection.quality)
+        assertEquals(20.0, sharedSelection.meanSpeedKmh, 0.001)
+        assertEquals(1, sharedSelection.sharedMetrics?.potholes)
+        assertNull(tap(0.04))
     }
 
     @Test

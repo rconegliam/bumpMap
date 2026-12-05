@@ -13,6 +13,8 @@
     <string name="map_filter_bumps">Speed bumps</string>
     <string name="map_show_speed">Average speed</string>
     <string name="map_current_trip">Current trip · dashed line</string>
+    <string name="map_live_segment">Current trip segment</string>
+    <string name="map_shared_segment">Shared map segment</string>
     <string name="map_my_location">My location</string>
     <string name="map_location_permission_denied">Allow location access to show your position on the map.</string>
     <string name="map_zoom_for_more">Zoom in to see more shared roads.</string>

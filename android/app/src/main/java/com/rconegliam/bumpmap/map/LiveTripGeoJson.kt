@@ -20,6 +20,7 @@ internal fun LiveTrip.toGeoJson(): FeatureCollection = FeatureCollection.fromFea
         listOf(
             Feature.fromGeometry(LineString.fromLngLats(points)).apply {
                 addStringProperty("kind", "segment")
+                addBooleanProperty(LIVE_TRIP_SEGMENT, true)
                 addStringProperty(MAP_QUALITY, segment.quality.code)
                 addNumberProperty(MEAN_SPEED, segment.speedMps * 3.6)
             },
