@@ -12,6 +12,7 @@
     <string name="map_filter_potholes">Buracos</string>
     <string name="map_filter_bumps">Lombadas</string>
     <string name="map_show_speed">Velocidade média</string>
+    <string name="map_current_trip">Viagem atual · linha tracejada</string>
     <string name="map_my_location">Minha localização</string>
     <string name="map_location_permission_denied">Permita o acesso à localização para ver sua posição no mapa.</string>
     <string name="map_zoom_for_more">Aproxime o mapa para ver mais vias compartilhadas.</string>

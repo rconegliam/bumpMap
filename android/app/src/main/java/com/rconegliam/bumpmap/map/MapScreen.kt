@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -53,6 +52,7 @@ import com.rconegliam.bumpmap.detection.RoadMapMetrics
 import com.rconegliam.bumpmap.detection.RoadQuality
 import com.rconegliam.bumpmap.detection.color
 import com.rconegliam.bumpmap.detection.labelRes
+import com.rconegliam.bumpmap.recorder.LiveTripState
 import com.rconegliam.bumpmap.recorder.RecorderState
 import com.rconegliam.bumpmap.recorder.RecordingButton
 import com.rconegliam.bumpmap.sync.PilotMapApi
@@ -83,11 +83,16 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-private const val DETECTIONS_SOURCE = "bumpmap-detections"
-private const val SEGMENTS_LAYER = "bumpmap-segments"
-private const val EVENTS_LAYER = "bumpmap-events"
-private const val SPEED_LAYER = "bumpmap-speeds"
 private const val VIEWPORT_REFRESH_DELAY_MS = 1_500L
+
+private enum class DetectionLayers(val prefix: String) {
+    SHARED("bumpmap"), LIVE("bumpmap-live");
+
+    val source = "$prefix-detections"
+    val segments = "$prefix-segments"
+    val events = "$prefix-events"
+    val speed = "$prefix-speeds"
+}
 
 // Between Barueri and São Paulo, the beta cities.
 private val START_POSITION = CameraPosition.Builder()
@@ -111,8 +116,9 @@ internal fun MapScreen(
     val language = currentLocale().language
     val mapView = remember { MapView(context) }
     MapLifecycle(mapView)
-    val recorderStatus = RecorderState.status.collectAsStateWithLifecycle()
-    val isRecording by remember(recorderStatus) { derivedStateOf { recorderStatus.value.isRecording } }
+    val recorderStatus by RecorderState.status.collectAsStateWithLifecycle()
+    val isRecording = recorderStatus.isRecording
+    val liveTrip by LiveTripState.trip.collectAsStateWithLifecycle()
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
@@ -120,7 +126,8 @@ internal fun MapScreen(
     var unavailable by remember { mutableStateOf(false) }
     val viewport = remember { MutableStateFlow<String?>(null) }
     var filter by rememberSaveable { mutableStateOf(MapFilter.ALL) }
-    var showSpeed by rememberSaveable { mutableStateOf(false) }
+    var speedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val showSpeed = speedPreference ?: isRecording
     var selection by remember { mutableStateOf<RoadMapMetrics?>(null) }
     val tapRadius = with(LocalDensity.current) { 12.dp.toPx() }
     val features = remember(pilotViewport) {
@@ -129,7 +136,7 @@ internal fun MapScreen(
         }
     }
 
-    // The server is the only source of road observations; nothing is read from local recordings.
+    // Shared road observations are fetched separately from the current trip.
     LaunchedEffect(viewport) {
         viewport.combine(RecordingSync.publishedVersion) { bbox, _ -> bbox }
             .conflate()
@@ -149,11 +156,17 @@ internal fun MapScreen(
             }
     }
     LaunchedEffect(loadedStyle, features) {
-        loadedStyle?.getSourceAs<GeoJsonSource>(DETECTIONS_SOURCE)
+        loadedStyle?.getSourceAs<GeoJsonSource>(DetectionLayers.SHARED.source)
             ?.setGeoJson(FeatureCollection.fromFeatures(features))
     }
-    LaunchedEffect(loadedStyle, filter, showSpeed) {
-        loadedStyle?.applyFilters(filter, showSpeed)
+    LaunchedEffect(loadedStyle, liveTrip, isRecording) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val geoJson = if (isRecording) withContext(Dispatchers.Default) { liveTrip.toGeoJson() }
+            else FeatureCollection.fromFeatures(emptyArray<Feature>())
+        style.getSourceAs<GeoJsonSource>(DetectionLayers.LIVE.source)?.setGeoJson(geoJson)
+    }
+    LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
+        loadedStyle?.applyFilters(filter, showSpeed, isRecording)
     }
     DisposableEffect(map, tapRadius) {
         val currentMap = map ?: return@DisposableEffect onDispose {}
@@ -180,7 +193,7 @@ internal fun MapScreen(
                         readyMap.cameraPosition = START_POSITION
                         readyMap.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                             localizeLabels(style, language)
-                            addDetectionLayers(style)
+                            DetectionLayers.entries.forEach { style.addDetectionLayers(it) }
                             loadedStyle = style
                             viewport.value = readyMap.viewportBbox()
                         }
@@ -194,7 +207,7 @@ internal fun MapScreen(
             features.isEmpty() -> R.string.map_no_data
             else -> null
         }
-        if (notice != null) {
+        if (notice != null && !isRecording) {
             Card(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -211,11 +224,12 @@ internal fun MapScreen(
                 filter = filter,
                 showSpeed = showSpeed,
                 canZoomForMore = pilotViewport?.hasMore == true,
+                isRecording = isRecording,
                 onFilter = {
                     filter = it
                     selection = null
                 },
-                onShowSpeed = { showSpeed = !showSpeed },
+                onShowSpeed = { speedPreference = !showSpeed },
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(12.dp),
@@ -231,7 +245,9 @@ internal fun MapScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MapLocationButton(map, loadedStyle, mapSize, isRecording, followMode, onFollowModeChange)
+                MapLocationButton(
+                    map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio, followMode, onFollowModeChange,
+                )
                 RecordingButton(isRecording)
             }
         }
@@ -240,7 +256,7 @@ internal fun MapScreen(
 
 private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float): RoadMapMetrics? {
     val area = RectF(pixel.x - radius, pixel.y - radius, pixel.x + radius, pixel.y + radius)
-    val candidates = queryRenderedFeatures(area, SEGMENTS_LAYER)
+    val candidates = queryRenderedFeatures(area, DetectionLayers.SHARED.segments)
     var nearest: RoadMapMetrics? = null
     var bestDistance = radius.toDouble()
     for (feature in candidates) {
@@ -278,12 +294,16 @@ private fun MapControls(
     filter: MapFilter,
     showSpeed: Boolean,
     canZoomForMore: Boolean,
+    isRecording: Boolean,
     onFilter: (MapFilter) -> Unit,
     onShowSpeed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(modifier) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (isRecording) {
+                Text(stringResource(R.string.map_current_trip), style = MaterialTheme.typography.labelMedium)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MapFilter.entries.forEach { option ->
                     FilterChip(
@@ -341,33 +361,36 @@ private fun LegendRow(color: ComposeColor, label: String, isLine: Boolean) {
 }
 
 /** Road segments colored by quality, with potholes and speed bumps as dots on top. */
-private fun addDetectionLayers(style: Style) {
-    style.addSource(GeoJsonSource(DETECTIONS_SOURCE, FeatureCollection.fromFeatures(emptyArray<Feature>())))
-    style.addLayer(
-        LineLayer(SEGMENTS_LAYER, DETECTIONS_SOURCE)
-            .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("segment")))
-            .withProperties(
-                PropertyFactory.lineColor(
-                    Expression.match(
-                        Expression.get(MAP_QUALITY),
-                        Expression.color(Color.GRAY),
-                        *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
-                    ),
+private fun Style.addDetectionLayers(layers: DetectionLayers) {
+    val live = layers == DetectionLayers.LIVE
+    addSource(GeoJsonSource(layers.source, FeatureCollection.fromFeatures(emptyArray<Feature>())))
+    val segments = LineLayer(layers.segments, layers.source)
+        .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("segment")))
+        .withProperties(
+            PropertyFactory.lineColor(
+                Expression.match(
+                    Expression.get(MAP_QUALITY),
+                    Expression.color(Color.GRAY),
+                    *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
                 ),
-                PropertyFactory.lineWidth(
-                    Expression.interpolate(
-                        Expression.linear(),
-                        Expression.zoom(),
-                        Expression.stop(10, 2f),
-                        Expression.stop(16, 7f),
-                    ),
-                ),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
-    )
-    style.addLayer(
-        CircleLayer(EVENTS_LAYER, DETECTIONS_SOURCE)
+            PropertyFactory.lineWidth(
+                Expression.interpolate(
+                    Expression.linear(),
+                    Expression.zoom(),
+                    Expression.stop(10, 2f),
+                    Expression.stop(16, 7f),
+                ),
+            ),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    if (live) {
+        segments.setProperties(PropertyFactory.lineDasharray(arrayOf(2f, 1f)))
+        addLayerBelow(segments, DetectionLayers.SHARED.events)
+    } else addLayer(segments)
+    addLayer(
+        CircleLayer(layers.events, layers.source)
             .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("event")))
             .withProperties(
                 PropertyFactory.circleColor(
@@ -377,16 +400,18 @@ private fun addDetectionLayers(style: Style) {
                         *EventType.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
                     ),
                 ),
-                PropertyFactory.circleRadius(6f),
+                PropertyFactory.circleRadius(if (live) 8f else 6f),
                 PropertyFactory.circleStrokeColor(Color.WHITE),
                 PropertyFactory.circleStrokeWidth(2f),
             ),
     )
-    style.addLayer(
-        SymbolLayer(SPEED_LAYER, DETECTIONS_SOURCE)
+    addLayer(
+        SymbolLayer(layers.speed, layers.source)
             .withProperties(
                 PropertyFactory.visibility(Property.NONE),
-                PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE_CENTER),
+                PropertyFactory.symbolPlacement(
+                    if (live) Property.SYMBOL_PLACEMENT_POINT else Property.SYMBOL_PLACEMENT_LINE_CENTER,
+                ),
                 PropertyFactory.textField(
                     Expression.concat(
                         Expression.toString(Expression.round(Expression.get(MEAN_SPEED))),
@@ -402,7 +427,7 @@ private fun addDetectionLayers(style: Style) {
     )
 }
 
-private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean) {
+private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecording: Boolean) {
     val segments = Expression.eq(Expression.get("kind"), Expression.literal("segment"))
     val events = Expression.eq(Expression.get("kind"), Expression.literal("event"))
     val segmentFilter = filter.count?.let {
@@ -411,11 +436,17 @@ private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean) {
     val eventFilter = filter.event?.let {
         Expression.all(events, Expression.eq(Expression.get("type"), Expression.literal(it.code)))
     } ?: events
-    getLayerAs<LineLayer>(SEGMENTS_LAYER)?.setFilter(segmentFilter)
-    getLayerAs<CircleLayer>(EVENTS_LAYER)?.setFilter(eventFilter)
-    getLayerAs<SymbolLayer>(SPEED_LAYER)?.apply {
-        setFilter(segmentFilter)
-        setProperties(PropertyFactory.visibility(if (showSpeed) Property.VISIBLE else Property.NONE))
+    DetectionLayers.entries.forEach { layers ->
+        val lines = if (layers == DetectionLayers.SHARED) segmentFilter else segments
+        getLayerAs<LineLayer>(layers.segments)?.setFilter(lines)
+        getLayerAs<CircleLayer>(layers.events)?.setFilter(eventFilter)
+        getLayerAs<SymbolLayer>(layers.speed)?.apply {
+            setFilter(if (layers == DetectionLayers.LIVE) {
+                Expression.eq(Expression.get("kind"), Expression.literal("speed"))
+            } else lines)
+            val visible = showSpeed && (layers == DetectionLayers.LIVE) == isRecording
+            setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
+        }
     }
 }
 
