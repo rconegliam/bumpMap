@@ -90,6 +90,8 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private var summaryFile: File? = null
     private var detectionWriter: BufferedWriter? = null
     private var analyzer: RoadAnalyzer? = null
+    private var liveTrip = LiveTripBuffer()
+    private var liveTripChanged = false
     private lateinit var observations: SummaryObservations
     private var closingSummary = false
     private var potholes = 0
@@ -102,6 +104,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private var sensorSamples = 0L
     private var speedKmh: Float? = null
     private var accuracyM: Float? = null
+    private var latitude: Double? = null
 
     private val checkpoint = Runnable {
         val activeAnalyzer = analyzer ?: return@Runnable
@@ -213,6 +216,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             analyzer?.flushSegment()
             finishSummary()
             analyzer = null
+            LiveTripState.publish(LiveTrip())
             wakeLock?.takeIf { it.isHeld }?.release()
             wakeLock = null
             RecorderState.update { RecorderStatus() }
@@ -268,10 +272,13 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         advanceObservations(activeAnalyzer)
         speedKmh = if (location.hasSpeed()) location.speed * 3.6f else null
         accuracyM = if (location.hasAccuracy()) location.accuracy else null
+        latitude = location.latitude
     }
 
     private fun onSegment(segment: RoadSegment) {
         lastSegment = segment
+        liveTrip.add(segment)
+        liveTripChanged = true
         observations.addSegment(segment)
     }
 
@@ -280,6 +287,8 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             EventType.POTHOLE -> potholes++
             EventType.SPEED_BUMP -> speedBumps++
         }
+        liveTrip.add(event)
+        liveTripChanged = true
         observations.addEvent(event)
         publishStatus()
     }
@@ -313,18 +322,27 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         sensorSamples = 0
         speedKmh = null
         accuracyM = null
+        latitude = null
         potholes = 0
         speedBumps = 0
         lastSegment = null
+        liveTrip = LiveTripBuffer()
+        liveTripChanged = false
+        LiveTripState.publish(LiveTrip())
     }
 
     private fun publishStatus() {
         if (analyzer == null) return
+        if (liveTripChanged) {
+            LiveTripState.publish(liveTrip.snapshot())
+            liveTripChanged = false
+        }
         RecorderState.update {
             it.copy(
                 sensorSamples = sensorSamples,
                 speedKmh = speedKmh,
                 accuracyM = accuracyM,
+                latitude = latitude,
                 shakeRms = shake.value,
                 potholes = potholes,
                 speedBumps = speedBumps,

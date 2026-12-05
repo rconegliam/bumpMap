@@ -12,6 +12,7 @@ data class RecorderStatus(
     val sensorSamples: Long = 0,
     val speedKmh: Float? = null,
     val accuracyM: Float? = null,
+    val latitude: Double? = null,
     val shakeRms: Double = 0.0,
     val potholes: Int = 0,
     val speedBumps: Int = 0,

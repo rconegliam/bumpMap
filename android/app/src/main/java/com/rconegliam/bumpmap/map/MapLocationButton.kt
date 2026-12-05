@@ -28,6 +28,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rconegliam.bumpmap.R
+import com.rconegliam.bumpmap.recorder.RecorderStatus
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.engine.LocationEngineDefault
@@ -47,13 +49,19 @@ internal fun MapLocationButton(
     map: MapLibreMap?,
     style: Style?,
     mapSize: IntSize,
-    isRecording: Boolean,
+    recorderStatus: RecorderStatus,
+    pixelRatio: Float,
     followMode: MapFollowMode,
     onFollowModeChange: (MapFollowMode) -> Unit,
 ) {
     val context = LocalContext.current
+    val isRecording = recorderStatus.isRecording
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var permissionGranted by remember(context) { mutableStateOf(hasMapLocationPermission(context)) }
+    var initialZoomApplied by remember(map, recorderStatus.startedAtMs) { mutableStateOf(false) }
+    val initialZoom = if (!initialZoomApplied && isRecording && mapSize.width > 0) {
+        recorderStatus.latitude?.let { drivingZoom((mapSize.width / pixelRatio).toDouble(), it) }
+    } else null
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionGranted = hasMapLocationPermission(context)
         if (permissionGranted) onFollowModeChange(MapFollowMode.FOLLOWING)
@@ -74,12 +82,16 @@ internal fun MapLocationButton(
     LaunchedEffect(isRecording, permissionGranted, followMode) {
         if (isRecording && permissionGranted) onFollowModeChange(followMode.onRecordingStarted())
     }
-    DisposableEffect(map, style, mapSize, permissionGranted, followMode) {
+    DisposableEffect(map, style, mapSize, permissionGranted, followMode, initialZoom) {
         if (map == null || style == null) return@DisposableEffect onDispose {}
         val follow = permissionGranted && followMode.isFollowing
         val focalPoint = if (follow && mapSize != IntSize.Zero) {
             PointF(mapSize.width / 2f, mapSize.height / 2f)
         } else null
+        if (follow && initialZoom != null) {
+            map.moveCamera(CameraUpdateFactory.zoomTo(initialZoom))
+            initialZoomApplied = true
+        }
         updateLocationComponent(context, map, style, follow)
         map.uiSettings.isScrollGesturesEnabled = !follow
         map.uiSettings.focalPoint = focalPoint
