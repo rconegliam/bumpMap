@@ -78,7 +78,7 @@ class MapStatisticsApiTest {
                 .jsonArray.map { it.jsonObject }
                 .filter { it.getValue("id").jsonPrimitive.content in west }
                 .map { it.getValue("properties").jsonObject.getValue("penalty_points").jsonPrimitive.long }
-            assertEquals(listOf(0L, 0L, 13L, 37L, 49L), westScores.sorted())
+            assertEquals(listOf(0L, 0L, 8L, 25L, 32L), westScores.sorted())
             assertEquals(westScores.average(), alpha.averagePenaltyPoints)
 
             // Some measurements have state or country coverage only.
@@ -87,7 +87,7 @@ class MapStatisticsApiTest {
             assertEquals("Central", state.state)
             assertEquals("Testland", state.country)
             assertEquals(8L, state.segmentCount)
-            assertEquals(12.875, state.averagePenaltyPoints)
+            assertEquals(69.0 / 8, state.averagePenaltyPoints)
 
             val country = client.statistics("level=country").items.single()
             assertEquals("XT", country.id)
@@ -117,7 +117,7 @@ class MapStatisticsApiTest {
             assertEquals(1L, beta.segmentCount)
             assertEquals(3 * MEASURED_KM, alpha.observedKm, 0.00001)
             assertEquals(64.0, alpha.averageSpeedKmh)
-            assertEquals(86.0 / 3, alpha.averagePenaltyPoints)
+            assertEquals(57.0 / 3, alpha.averagePenaltyPoints)
             assertEquals(2.0, beta.averagePenaltyPoints)
             assertEquals(1L, alpha.potholes)
             assertEquals(2L, alpha.speedBumps)
@@ -160,9 +160,9 @@ class MapStatisticsApiTest {
             assertEquals(2L, summary.getValue("passages").jsonPrimitive.long)
             assertEquals(1L, summary.getValue("potholes").jsonPrimitive.long)
             assertTrue(summary.getValue("last_update").jsonPrimitive.content.startsWith("20"))
-            assertEquals(2L, summary.getValue("quality").jsonObject.getValue("poor").jsonPrimitive.long)
+            assertEquals(1L, summary.getValue("quality").jsonObject.getValue("poor").jsonPrimitive.long)
             val segments = dashboard.getValue("segments").jsonArray
-            assertEquals(listOf(37L, 21L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
+            assertEquals(listOf(25L, 13L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
             assertEquals("Shared Road", dashboard.getValue("streets").jsonArray.first()
                 .jsonObject.getValue("name").jsonPrimitive.content)
             assertEquals(3, dashboard.getValue("map").jsonObject.getValue("features").jsonArray.size)
@@ -216,7 +216,7 @@ class MapStatisticsApiTest {
             application { statisticsApi(database) }
             for ((city, penalty, potholes, bumps) in listOf(
                 listOf("XT-01-A", "10", "1", "0"),
-                listOf("XT-01-B", "82", "2", "1"),
+                listOf("XT-01-B", "65", "2", "1"),
             )) {
                 val response = client.get("/v1/public/map/municipal?city=$city")
                 assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())

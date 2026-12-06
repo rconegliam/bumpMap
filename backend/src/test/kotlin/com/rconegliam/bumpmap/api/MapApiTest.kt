@@ -135,10 +135,10 @@ class MapApiTest {
                     val segmentProperties = features.first().getValue("properties").jsonObject
                     assertEquals(Json.parseToJsonElement("""
                         {"kind":"segment","speed_kmh":42.75,"quality":"good","score":70,"roughness":0.2,
-                        "potholes":2,"speed_bumps":1,"map_quality":"bad","penalty_points":55}
+                        "potholes":2,"speed_bumps":1,"map_quality":"bad","penalty_points":40}
                     """.trimIndent()), segmentProperties)
                     assertEquals(
-                        listOf("good" to 5L, "fair" to 17L, "fair" to 13L),
+                        listOf("good" to 0L, "fair" to 12L, "fair" to 8L),
                         features.subList(1, 4).map {
                             val properties = it.getValue("properties").jsonObject
                             properties.getValue("map_quality").jsonPrimitive.content to

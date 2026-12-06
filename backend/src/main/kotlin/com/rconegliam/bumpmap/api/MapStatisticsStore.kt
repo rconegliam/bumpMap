@@ -110,7 +110,7 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
             SELECT area_id, street_name, COUNT(*) AS segment_count, SUM(length_metres) / 1000 AS observed_km,
                    AVG(speed_kmh) AS average_speed_kmh,
                    AVG(bumpmap_map_penalty(COALESCE(bumpmap_pavement_score(roughness), score),
-                                           speed_kmh, potholes, speed_bumps)) AS average_penalty_points,
+                                           potholes)) AS average_penalty_points,
                    SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps
             FROM matched
             GROUP BY area_id, street_name

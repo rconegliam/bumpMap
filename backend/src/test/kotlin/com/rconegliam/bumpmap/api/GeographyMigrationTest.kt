@@ -1,9 +1,12 @@
 package com.rconegliam.bumpmap.api
 
 import db.migration.V6__seed_pilot_geography
+import kotlinx.serialization.json.Json
 import org.flywaydb.core.Flyway
 import org.flywaydb.core.api.migration.Context
+import org.postgresql.ds.PGSimpleDataSource
 import java.sql.Connection
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -11,6 +14,61 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GeographyMigrationTest {
+    @Test
+    fun updatesStoredPenaltiesAndMapSummariesWhenUpgradingFromV13() {
+        databasePool(System.getenv()).use { pool ->
+            migrate(pool)
+            val schema = "penalty_upgrade_" + UUID.randomUUID().toString().replace("-", "")
+            val original = pool.dataSource as PGSimpleDataSource
+            val database = PGSimpleDataSource().apply {
+                setURL(original.getURL())
+                user = original.user
+                password = original.password
+                currentSchema = "$schema,public"
+            }
+            fun flyway() = Flyway.configure().dataSource(database).defaultSchema(schema)
+            try {
+                flyway().target("13").load().migrate()
+                database.connection.use { connection ->
+                    connection.createStatement().use { sql ->
+                        sql.execute("""
+                            INSERT INTO map_street_ways (id, name, geom)
+                            VALUES ('penalty-upgrade-test', 'Fixture Way',
+                                    ST_GeomFromText('LINESTRING(0.1 0.1, 0.101 0.1)', 4326))
+                        """.trimIndent())
+                    }
+                }
+                val recording = UUID.randomUUID().toString()
+                fun segment(roughness: Double?, potholes: Int) = Observation(
+                    "Feature", UUID.randomUUID().toString(),
+                    Json.decodeFromString("""{"type":"LineString","coordinates":[[0.1,0.1],[0.101,0.1]]}"""),
+                    ObservationProperties(
+                        kind = "segment", speedKmh = 30.0, quality = "good", score = 98, roughness = roughness,
+                        recordingId = recording, potholes = potholes, speedBumps = 2,
+                    ),
+                )
+                assertTrue(ObservationStore(database).save(listOf(segment(0.75, 1), segment(null, 0))))
+                fun penalties(table: String): List<Long> = database.connection.use { connection ->
+                    connection.createStatement().use { sql ->
+                        sql.executeQuery("SELECT penalty FROM $table WHERE road_id = 'penalty-upgrade-test' ORDER BY penalty")
+                            .use { rows -> buildList { while (rows.next()) add(rows.getLong(1)) } }
+                    }
+                }
+                assertEquals(listOf(30L, 49L), penalties("public_map_samples"))
+                assertEquals(listOf(40L, 40L), penalties("public_map_features"))
+
+                flyway().load().migrate()
+
+                assertEquals(listOf(1L, 20L), penalties("public_map_samples"))
+                assertEquals(listOf(11L, 11L), penalties("public_map_features"))
+            } finally {
+                pool.connection.use { connection ->
+                    connection.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") }
+                }
+            }
+        }
+    }
+
     @Test
     fun loadsValidPilotDataAndMatchesSyntheticObservationPoints() {
         databasePool(System.getenv()).use { pool ->

@@ -62,6 +62,10 @@ a segment or an obstacle on the way).
 Obstacle markers have `type`.
 Map penalties use the current Android pavement calibration from `roughness`
 (0.75 to 2.5), falling back to the stored `score` when roughness is absent.
+Each measurement contributes `round(0.25 × (100 − pavement score)) + 20 × potholes`.
+Speed and speed bumps are shown separately and do not add penalty points.
+Line colors follow the rounded mean penalty per way: good below 8, fair below
+20, poor below 40, and bad from 40. Marker colors identify the obstacle type.
 The legacy `/v1/map` endpoints remain available with `BUMPMAP_MAP_READ_TOKEN`
 for authenticated pilot clients.
 
@@ -69,8 +73,8 @@ for authenticated pilot clients.
 
 Use `level=city|state|country|street` and `sort=coverage|best|worst`.
 Coverage sorts by measured segment count. Best and worst sort by average
-map penalty, which combines pavement, measured speed, potholes and speed
-bumps. The response has `items` and `total`. Each item includes the segment
+map penalty, which combines pavement roughness and potholes. The response
+has `items` and `total`. Each item includes the segment
 count, measured kilometres, mean speed and penalty, and obstacle totals.
 Use `limit` from 1 to 100 (default 50) and a zero-based `offset` (default 0).
 
