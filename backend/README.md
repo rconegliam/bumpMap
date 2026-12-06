@@ -1,7 +1,7 @@
 # BumpMap API pilot
 
-This Ktor service stores road observations in PostgreSQL with PostGIS. It can archive original Android
-recordings in a private S3-compatible bucket. The website and current Android client read the public map without credentials.
+This Ktor service stores road observations in PostgreSQL with PostGIS. It can expire legacy archives
+in a private S3-compatible bucket. The website and current Android client read the public map without credentials.
 
 | Method | Path | Result |
 | --- | --- | --- |
@@ -16,7 +16,6 @@ recordings in a private S3-compatible bucket. The website and current Android cl
 | GET | `/v1/public/map/statistics?level=city&sort=coverage&limit=20&offset=0` | Returns statistics or ranked results for measured cities, states, countries or streets |
 | GET | `/v1/public/map/route?from=lon,lat&to=lon,lat` | Calculates a car route between two points in the pilot area |
 | GET | `/v1/public/map/route/config` | Reports whether routing is enabled and whether the provider is external |
-| GET | `/v2/recordings/config` | Returns 204 when the object archive is configured, or 404 for the PostgreSQL upload flow |
 | PUT | `/v1/recordings/{id}/{kind}/{number}?parts=…&name=…` | Saves one part of an original recording file and returns 204 |
 
 Read access to `/v1/observations` requires the legacy operator credential `BUMPMAP_API_TOKEN`.
@@ -133,8 +132,8 @@ registrations and the daily upload volume per installation.
 WorkManager uses an unmetered connection by default, resumes interrupted
 uploads and removes files after confirmation.
 
-Android 0.2.4 and later publish new drives in blocks to
-`POST /v1/observations?recording_name=bumpmap_summary_<trip-uuid>_<block>.ndjson`.
+Current Android versions publish trimmed drives in blocks to
+`POST /v1/observations?recording_name=bumpmap_summary_trimmed_<trip-uuid>_<block>.ndjson`.
 The API checks ownership against the trip ID derived from the registered
 installation and trip name. Each block has distinct observation IDs, and an
 identical retry leaves the public map counts unchanged. The API accepts blocks
@@ -142,9 +141,14 @@ with an installation credential even when the archive bucket is disabled.
 Segments use roughness for server-side scoring. Obstacles carry position, type
 and speed. The compact payload omits local timing and sensor readings.
 
-The archive flow still handles original GPS routes and sensor data from legacy recordings.
+The phone excludes the first and last 200 metres of measured travel, including
+segments that cross either boundary. Installation credentials can submit only
+blocks using the trimmed format; older app versions must upgrade to sync.
+This prevents accidental legacy uploads, not false claims from custom clients:
+the API cannot independently measure the omitted distances from a compact
+partial block without receiving the private endpoints.
 
-The archive endpoint requires the installation bearer credential or legacy
+The PostgreSQL archive endpoint requires the operator
 `BUMPMAP_API_TOKEN` and accepts
 `application/octet-stream`. The recording ID is a stable UUID shared by its
 `csv` and `ndjson` files. Each request includes an original file name, total
@@ -162,16 +166,15 @@ To reconstruct a file, read the matching `recording_file_parts.contents` bytes
 in `part_number` order and concatenate them. The archive has no HTTP download
 route. Its NDJSON files are separate from the shared road-observation endpoint.
 
-With a bucket configured, Android 0.2.2 and later publish legacy sections and events
-to `POST /v1/observations?recording_name=…` before archiving the files with
-`storage=object` on each part upload. Both operations use the installation
-credential and verify that the recording ID belongs to it. Sections include
-the mean measured speed in km/h and separate pothole and speed bump counts.
-Published observations remain visible while Android retries failed archive uploads.
-Older clients and deployments without a bucket use the PostgreSQL archive and
-publish after the NDJSON upload completes.
+Migration V15 removes historical trip observations outside the interior
+200-metre boundaries and refreshes the public summaries. It orders measured
+segments by elapsed time; trip observations without reliable segment ordering
+are removed entirely. Events need a timestamp and an interior matching segment.
+Most historical app uploads stripped these timestamps, so their observations
+cannot be retained safely. Observations with no trip ID are not attributed to
+a trip and are unchanged. This migration does not rewrite existing raw archives.
 
-To enable object storage, set `BUMPMAP_BUCKET_ENDPOINT`, `BUMPMAP_BUCKET_NAME`,
+To run retention on previously uploaded objects, set `BUMPMAP_BUCKET_ENDPOINT`, `BUMPMAP_BUCKET_NAME`,
 `BUMPMAP_BUCKET_ACCESS_KEY`, `BUMPMAP_BUCKET_SECRET_KEY` and `BUMPMAP_BUCKET_REGION`.
 For a Railway bucket, use references to its `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`
 and `SECRET_ACCESS_KEY` variables. Set the S3 signing region to `auto`.

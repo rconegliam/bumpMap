@@ -4,6 +4,7 @@ import io.ktor.client.request.accept
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -23,7 +24,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class ObservationApiTest {
     @Test
     fun acceptsCompactTripBlocksWithoutAnArchiveAndKeepsRetriesIdempotent() {
-        val tripName = "bumpmap_summary_${UUID.randomUUID()}"
+        val tripName = "bumpmap_summary_trimmed_${UUID.randomUUID()}"
         val installation = UUID.randomUUID()
         val otherInstallation = UUID.randomUUID()
         val token = "a".repeat(64)
@@ -69,8 +70,8 @@ class ObservationApiTest {
                         contentType(ContentType.Application.Json)
                         setBody("""{"id":"$id"}""")
                     }.status
-                    suspend fun submit(block: Int, credential: String, vararg features: String) =
-                        client.post("/v1/observations?recording_name=${tripName}_$block.ndjson") {
+                    suspend fun submit(block: Int, credential: String, vararg features: String, name: String = tripName) =
+                        client.post("/v1/observations?recording_name=${name}_$block.ndjson") {
                             bearerAuth(credential)
                             contentType(ContentType.Application.Json)
                             setBody("""{"type":"FeatureCollection","features":[${features.joinToString()}]}""")
@@ -78,6 +79,12 @@ class ObservationApiTest {
 
                     assertEquals(HttpStatusCode.NoContent, register(installation, token))
                     assertEquals(HttpStatusCode.NoContent, register(otherInstallation, otherToken))
+                    assertEquals(HttpStatusCode.BadRequest, submit(0, token, segment, name = tripName.replace("trimmed_", "")))
+                    assertEquals(HttpStatusCode.Forbidden, client.put("/v1/recordings/$recordingId/csv/0?parts=1&name=trip.csv") {
+                        bearerAuth(token)
+                        contentType(ContentType.Application.OctetStream)
+                        setBody(byteArrayOf(1))
+                    }.status)
                     assertEquals(HttpStatusCode.Forbidden, submit(0, otherToken, segment))
                     assertEquals(HttpStatusCode.Forbidden, submit(0, legacyToken, segment))
                     assertEquals(HttpStatusCode.OK, submit(0, token, segment))

@@ -57,7 +57,7 @@ fun main() {
             embeddedServer(Netty, host = "0.0.0.0", port = env["PORT"]?.toInt() ?: 8080) {
                 bumpMapApi(
                     ObservationStore(pool), RecordingStore(pool, archiveLimit), token,
-                    env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool), archive?.let { it::save },
+                    env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool),
                     AdSense.fromEnvironment(env),
                 )
             }.start(wait = true)
@@ -72,7 +72,6 @@ internal fun Application.bumpMapApi(
     mapReadToken: String? = null,
     routingProvider: OsrmRoutingProvider? = null,
     installations: InstallationStore? = null,
-    objectArchive: ((RecordingPart, ByteArray) -> RecordingSaveResult)? = null,
     adSense: AdSense? = null,
 ) {
     val tokenBytes = token.toByteArray()
@@ -136,12 +135,6 @@ internal fun Application.bumpMapApi(
         municipalDashboardRoutes(store, publicReads)
         routingRoutes(routingProvider, public = true)
         installations?.let(::installationRoutes)
-        if (objectArchive != null) {
-            get("/v2/recordings/config") {
-                call.response.header(HttpHeaders.CacheControl, "no-store")
-                call.respond(HttpStatusCode.NoContent)
-            }
-        }
         get("/health") {
             call.response.header(HttpHeaders.CacheControl, "no-store")
             if (withContext(Dispatchers.IO) { store.ready() }) {
@@ -175,15 +168,12 @@ internal fun Application.bumpMapApi(
                         return@put
                     }
                     val installationId = call.principal<UserIdPrincipal>()?.name?.let(::parseId)
-                    val useObjects = call.request.queryParameters["storage"] == "object"
-                    if (useObjects && objectArchive == null) {
-                        call.respond(HttpStatusCode.NotFound)
+                    if (installationId != null) {
+                        call.respond(HttpStatusCode.Forbidden, ApiError("untrimmed_recording"))
                         return@put
                     }
-                    if ((useObjects && installationId == null) ||
-                        (installationId != null && !checkNotNull(installations).ownsRecording(installationId, id, part.fileName))
-                    ) {
-                        call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
+                    if (call.request.queryParameters["storage"] == "object") {
+                        call.respond(HttpStatusCode.NotFound)
                         return@put
                     }
                     val bytes = call.receive<ByteArray>()
@@ -191,13 +181,9 @@ internal fun Application.bumpMapApi(
                         call.respond(HttpStatusCode.BadRequest, ApiError("invalid_recording_part_size"))
                     } else {
                         val result = withContext(Dispatchers.IO) {
-                            if (installationId != null && !checkNotNull(installations).allowsWrite(installationId, bytes.size)) {
-                                return@withContext null
-                            }
-                            if (useObjects) checkNotNull(objectArchive)(part, bytes) else recordings.save(part, bytes)
+                            recordings.save(part, bytes)
                         }
                         when (result) {
-                            null -> call.respond(HttpStatusCode.TooManyRequests, ApiError("installation_upload_limit"))
                             RecordingSaveResult.STORED -> call.respond(HttpStatusCode.NoContent)
                             RecordingSaveResult.CONFLICT ->
                                 call.respond(HttpStatusCode.Conflict, ApiError("recording_part_conflict"))
@@ -247,9 +233,8 @@ internal fun Application.bumpMapApi(
                         return@post
                     }
                     val installationId = call.principal<UserIdPrincipal>()?.name?.let(::parseId)
-                    if (recordingName != null && ((objectArchive == null && summaryTrip == null) ||
-                            installationId == null ||
-                            !validRecordingName(recordingName, "ndjson"))) {
+                    if ((installationId != null && summaryTrip == null) ||
+                        (recordingName != null && installationId == null)) {
                         call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
                         return@post
                     }
@@ -257,13 +242,8 @@ internal fun Application.bumpMapApi(
                         val installationStore = checkNotNull(installations)
                         val recordingId = batch.features.map { it.properties.recordingId }.distinct()
                             .singleOrNull()?.let(::parseId)
-                        val owns = recordingId != null && withContext(Dispatchers.IO) {
-                            if (recordingName == null) {
-                                installationStore.ownsCompletedDetections(installationId, recordingId)
-                            } else {
-                                installationStore.ownsRecording(installationId, recordingId, summaryTrip ?: recordingName)
-                            }
-                        }
+                        val owns = recordingId != null &&
+                            installationStore.ownsRecording(installationId, recordingId, checkNotNull(summaryTrip))
                         if (!owns) {
                             call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
                             return@post

@@ -57,7 +57,7 @@ class GeographyMigrationTest {
                 assertEquals(listOf(30L, 49L), penalties("public_map_samples"))
                 assertEquals(listOf(40L, 40L), penalties("public_map_features"))
 
-                flyway().load().migrate()
+                flyway().target("14").load().migrate()
 
                 assertEquals(listOf(1L, 20L), penalties("public_map_samples"))
                 assertEquals(listOf(11L, 11L), penalties("public_map_features"))

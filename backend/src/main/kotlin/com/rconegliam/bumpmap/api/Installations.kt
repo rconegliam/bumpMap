@@ -125,19 +125,4 @@ internal class InstallationStore(private val database: DataSource) {
 
     fun ownsRecording(installationId: UUID, id: UUID, name: String): Boolean =
         UUID.nameUUIDFromBytes("$installationId/${name.substringBeforeLast('.')}".encodeToByteArray()) == id
-
-    fun ownsCompletedDetections(installationId: UUID, id: UUID): Boolean =
-        database.connection.use { connection ->
-            connection.prepareStatement(
-                """
-                SELECT file_name FROM completed_recording_files
-                WHERE recording_id = ? AND kind = 'ndjson'
-                """.trimIndent(),
-            ).use {
-                it.setObject(1, id)
-                it.executeQuery().use { rows ->
-                    rows.next() && ownsRecording(installationId, id, rows.getString(1))
-                }
-            }
-        }
 }

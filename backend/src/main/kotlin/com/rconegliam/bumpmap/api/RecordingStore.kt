@@ -7,7 +7,7 @@ import javax.sql.DataSource
 internal const val RECORDING_PART_BYTES = 512 * 1024
 internal const val DEFAULT_ARCHIVE_MAX_BYTES = 512L * 1024 * 1024
 private val recordingNamePattern = Regex("[A-Za-z0-9_.-]{1,120}")
-private val summaryNamePattern = Regex("""(bumpmap_summary_([0-9a-f-]{36}))_[0-9]{1,10}\.ndjson""")
+private val summaryNamePattern = Regex("""(bumpmap_summary_trimmed_([0-9a-f-]{36}))_[0-9]{1,10}\.ndjson""")
 
 internal fun summaryTripName(name: String): String? {
     val match = summaryNamePattern.matchEntire(name) ?: return null

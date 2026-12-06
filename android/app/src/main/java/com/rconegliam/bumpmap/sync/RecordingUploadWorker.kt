@@ -8,7 +8,6 @@ import androidx.work.workDataOf
 import com.rconegliam.bumpmap.recorder.RecordingStore
 import org.maplibre.geojson.Feature
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.util.UUID
 
 internal const val SYNC_OUTCOME = "recording-sync-outcome"
@@ -18,21 +17,25 @@ internal class RecordingUploadWorker(context: Context, parameters: WorkerParamet
     override fun doWork(): Result {
         RecordingSync.clearLegacyToken(applicationContext)
         val summaries = inputData.getBoolean(SYNC_SUMMARIES, false)
-        val files = RecordingStore.uploadFiles(applicationContext, summaries)
+        if (!summaries) return Result.success()
+        val files = try {
+            RecordingStore.stageLegacySummaries(applicationContext)
+            RecordingStore.uploadFiles(applicationContext)
+        } catch (_: IOException) {
+            return Result.retry()
+        }
         if (files.isEmpty()) {
             RecordingSync.notifyPendingChanged()
             return Result.success()
         }
         val installationId = RecordingSync.installationId(applicationContext)
         val token = RecordingSync.enrollmentToken(applicationContext)
-        val useObjectStorage = !summaries && (objectArchiveAvailable() ?: return Result.retry())
         val archiver = RecordingArchiver(
             api = HttpArchiveApi(token),
             checkpoints = PreferenceCheckpoints(RecordingSync.checkpoints(applicationContext)),
             installationId = installationId,
             isCancelled = { isStopped },
             onPublished = RecordingSync::notifyPublished,
-            useObjectStorage = useObjectStorage,
         )
         val outcome = archiver.run(files)
         RecordingSync.notifyPendingChanged()
@@ -42,19 +45,9 @@ internal class RecordingUploadWorker(context: Context, parameters: WorkerParamet
             else -> {
                 val details = workDataOf(SYNC_OUTCOME to outcome.name)
                 // Keep the next summary request runnable even if this batch was rejected.
-                if (summaries) Result.success(details) else Result.failure(details)
+                Result.success(details)
             }
         }
-    }
-
-    private fun objectArchiveAvailable(): Boolean? = try {
-        when (PilotMapApi.objectArchiveStatus()) {
-            HttpURLConnection.HTTP_NO_CONTENT -> true
-            HttpURLConnection.HTTP_NOT_FOUND -> false
-            else -> null
-        }
-    } catch (_: IOException) {
-        null
     }
 }
 
