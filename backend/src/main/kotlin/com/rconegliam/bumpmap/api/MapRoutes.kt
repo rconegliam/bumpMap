@@ -89,7 +89,7 @@ private fun mapObservation(feature: Observation): MapObservation {
         feature.geometry.type == "LineString" && properties.speedKmh.isFinite() && properties.speedKmh >= 0 &&
         pavementScore != null && properties.potholes != null && properties.speedBumps != null
     ) {
-        mapPenaltyPoints(pavementScore, properties.speedKmh, properties.potholes, properties.speedBumps)
+        mapPenaltyPoints(pavementScore, properties.potholes)
     } else null
     return MapObservation(
         feature.type, feature.id, feature.geometry,
@@ -109,10 +109,8 @@ private fun mapObservation(feature: Observation): MapObservation {
     )
 }
 
-internal fun mapPenaltyPoints(score: Int, speedKmh: Double, potholes: Int, speedBumps: Int): Long =
-    ((100 - score.coerceIn(0, 100)) * 0.25 +
-        (1.0 - speedKmh.coerceIn(0.0, 60.0) / 60.0) * 10).roundToInt() +
-        potholes * 20L + speedBumps * 12L
+internal fun mapPenaltyPoints(score: Int, potholes: Int): Long =
+    ((100 - score.coerceIn(0, 100)) * 0.25).roundToInt() + potholes * 20L
 
 internal fun mapQuality(penaltyPoints: Long): String = when {
     penaltyPoints < 8 -> "good"

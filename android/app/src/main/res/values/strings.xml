@@ -26,7 +26,7 @@
     <string name="map_zoom_for_more">Zoom in to see more shared roads.</string>
     <string name="map_mean_speed_value">Average speed %1$.1f km/h</string>
     <string name="map_obstacle_counts">Potholes %1$d · Speed bumps %2$d</string>
-    <string name="map_penalty_points">Penalty points %1$d</string>
+    <string name="map_penalty_points">Penalty (roughness and potholes): %1$d points</string>
 
     <string name="record_title">Drive recorder</string>
     <string name="record_description">Drive with the phone in a holder. BumpMap measures how much the car shakes, rates each stretch of road and detects potholes and speed bumps automatically.</string>

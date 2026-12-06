@@ -24,9 +24,7 @@ internal data class RoadMapMetrics(
     val penaltyPoints: Long
         get() = serverPenaltyPoints ?: computePenaltyPoints(
             pavementScore = pavementScore ?: 0,
-            meanSpeedKmh = meanSpeedKmh,
             potholes = potholes,
-            speedBumps = speedBumps,
         )
 
     val quality: RoadQuality
@@ -64,10 +62,8 @@ internal data class RoadMapMetrics(
     }
 }
 
-private fun computePenaltyPoints(pavementScore: Int, meanSpeedKmh: Double, potholes: Int, speedBumps: Int): Long =
-    ((100 - pavementScore.coerceIn(0, 100)) * 0.25 +
-        (1.0 - meanSpeedKmh.coerceIn(0.0, 60.0) / 60.0) * 10).roundToInt() +
-        potholes * 20L + speedBumps * 12L
+private fun computePenaltyPoints(pavementScore: Int, potholes: Int): Long =
+    ((100 - pavementScore.coerceIn(0, 100)) * 0.25).roundToInt() + potholes * 20L
 
 private fun qualityForPenalty(penaltyPoints: Long): RoadQuality = when {
     penaltyPoints < 8 -> RoadQuality.GOOD
