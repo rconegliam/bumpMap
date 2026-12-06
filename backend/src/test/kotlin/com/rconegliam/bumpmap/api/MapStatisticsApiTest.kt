@@ -41,6 +41,10 @@ class MapStatisticsApiTest {
                     "level=city&offset=2147483648",
                     "level=country&country=XT", "level=state&state=XT-01", "level=city&city=XT-01-A",
                     "level=street&city=", "level=street&state=%25", "level=street&state=XT-01&state=XT-02",
+                    "level=city&sort_by=place", "level=city&direction=asc",
+                    "level=city&sort_by=name&direction=asc", "level=city&sort_by=place&direction=down",
+                    "level=city&sort_by=place&sort_by=rank&direction=asc",
+                    "level=city&sort_by=place&direction=asc&direction=desc",
                 )
                 for (query in invalidQueries) {
                     val response = client.get("$STATISTICS_URL?$query") { bearerAuth(READ_TOKEN) }
@@ -96,6 +100,30 @@ class MapStatisticsApiTest {
             assertEquals("Testland", country.country)
             assertEquals(9L, country.segmentCount)
             assertEquals(9 * MEASURED_KM, country.observedKm, 0.00001)
+        }
+    }
+
+    @Test
+    fun sortsColumnValuesAcrossPagesAndKeepsOriginalRank() = withSchema { database ->
+        seedObservations(ObservationStore(database))
+        database.connection.use { connection ->
+            connection.createStatement().use { it.executeUpdate("UPDATE map_admin_areas SET name = 'Álpha' WHERE id = 'XT-01-A'") }
+        }
+        testApplication {
+            application { statisticsApi(database) }
+            val query = "level=city&state=XT-01&limit=1"
+            val alpha = client.statistics("$query&sort_by=place&direction=asc")
+            assertEquals(3L, alpha.total)
+            assertEquals("Álpha", alpha.items.single().name)
+            assertEquals(3L, alpha.items.single().rankingPosition)
+            assertEquals("Beta", client.statistics("$query&sort_by=place&direction=asc&offset=1").items.single().name)
+            assertEquals("Gamma", client.statistics("$query&sort_by=place&direction=desc").items.single().name)
+            assertEquals("Álpha", client.statistics("$query&sort_by=segment_count&direction=desc").items.single().name)
+            assertEquals("Álpha", client.statistics("$query&sort_by=rank&direction=desc").items.single().name)
+            assertEquals(1L, client.statistics("$query&sort_by=rank&direction=asc").items.single().rankingPosition)
+            for (column in listOf("observed_km", "average_speed_kmh", "potholes", "speed_bumps", "average_penalty_points")) {
+                assertEquals(3L, client.statistics("$query&sort_by=$column&direction=desc").total)
+            }
         }
     }
 
