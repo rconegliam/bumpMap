@@ -455,9 +455,9 @@ private fun Style.addDetectionLayers(layers: DetectionLayers) {
                         *EventType.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
                     ),
                 ),
-                PropertyFactory.circleRadius(if (live) 8f else 6f),
+                PropertyFactory.circleRadius(obstacleCircleSize(if (live) 8f else 6f)),
                 PropertyFactory.circleStrokeColor(Color.WHITE),
-                PropertyFactory.circleStrokeWidth(2f),
+                PropertyFactory.circleStrokeWidth(obstacleCircleSize(2f)),
             ),
     )
     addLayer(
@@ -481,6 +481,13 @@ private fun Style.addDetectionLayers(layers: DetectionLayers) {
             ),
     )
 }
+
+internal fun obstacleCircleSize(defaultSize: Float): Expression =
+    Expression.match(
+        Expression.get("type"),
+        Expression.literal(defaultSize),
+        Expression.stop(EventType.POTHOLE.code, defaultSize / 2),
+    )
 
 private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecording: Boolean) {
     val segments = Expression.eq(Expression.get("kind"), Expression.literal("segment"))
