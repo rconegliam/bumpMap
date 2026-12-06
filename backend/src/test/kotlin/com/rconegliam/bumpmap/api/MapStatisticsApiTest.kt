@@ -39,6 +39,8 @@ class MapStatisticsApiTest {
                     "", "level=continent", "level=city&sort=name", "level=city&limit=0",
                     "level=city&limit=101", "level=city&limit=two", "level=city&offset=-1",
                     "level=city&offset=2147483648",
+                    "level=country&country=XT", "level=state&state=XT-01", "level=city&city=XT-01-A",
+                    "level=street&city=", "level=street&state=%25", "level=street&state=XT-01&state=XT-02",
                 )
                 for (query in invalidQueries) {
                     val response = client.get("$STATISTICS_URL?$query") { bearerAuth(READ_TOKEN) }
@@ -136,6 +138,66 @@ class MapStatisticsApiTest {
 
     private fun Application.statisticsApi(database: DataSource) {
         bumpMapApi(ObservationStore(database), RecordingStore(database), WRITE_TOKEN, READ_TOKEN)
+    }
+
+    @Test
+    fun filtersAllStatisticsLevelsByAncestorsBeforeSortingAndPagination() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use { sql ->
+                sql.execute("""
+                    INSERT INTO map_admin_areas
+                    SELECT id, level, name, parent_id, ST_Multi(ST_MakeEnvelope(1, 1, 2, 2, 4326))
+                    FROM (VALUES ('YT', 'country', 'Otherland', NULL),
+                                 ('YT-01', 'state', 'North', 'YT'),
+                                 ('YT-01-A', 'city', 'Delta', 'YT-01')) AS areas(id, level, name, parent_id);
+                    INSERT INTO map_street_ways VALUES
+                    ('6', 'Shared Road', ST_GeomFromText('LINESTRING(1.1 1.1, 1.2 1.1)', 4326));
+                """.trimIndent())
+            }
+        }
+        val store = ObservationStore(database)
+        seedObservations(store)
+        assertTrue(store.save(listOf(Observation(
+            "Feature", UUID.randomUUID().toString(),
+            Json.decodeFromString("""{"type":"LineString","coordinates":[[1.12,1.1],[1.13,1.1]]}"""),
+            ObservationProperties(
+                kind = "segment", speedKmh = 30.0, quality = "good", score = 100, roughness = 0.75,
+                recordingId = UUID.randomUUID().toString(), potholes = 0, speedBumps = 0,
+            ),
+        ))))
+        testApplication {
+            application { statisticsApi(database) }
+            val areas = client.get("/v1/public/map/statistics/areas")
+            assertEquals(HttpStatusCode.OK, areas.status)
+            assertTrue(MapStatisticsArea("YT-01-A", "Delta", "city", "YT-01") in
+                Json.decodeFromString<List<MapStatisticsArea>>(areas.bodyAsText()))
+            val all = client.statistics("level=street")
+            assertEquals(setOf("Alpha", "Beta", "Delta"), all.items.map { it.city }.toSet())
+            val state = client.statistics("level=street&country=XT&state=XT-01&sort=worst&limit=1")
+            assertEquals(listOf("Alpha"), state.items.map { it.city })
+            assertEquals(2L, state.total)
+            val next = client.statistics("level=street&state=XT-01&sort=worst&limit=1&offset=1")
+            assertEquals(listOf("Beta"), next.items.map { it.city })
+            assertEquals(2L, next.total)
+            assertEquals(listOf("Delta"), client.statistics("level=street&country=YT").items.map { it.city })
+            assertEquals(listOf("Beta"), client.statistics("level=street&city=XT-01-B").items.map { it.city })
+            assertEquals(listOf("Alpha"), client.statistics(
+                "level=street&country=XT&state=XT-01&city=XT-01-A",
+            ).items.map { it.city })
+            assertEquals(MapStatisticsPage(emptyList(), 0), client.statistics("level=street&city=XT-01-D"))
+            assertEquals(listOf("Delta"), client.statistics("level=city&state=YT-01").items.map { it.name })
+            assertEquals(listOf("Delta"), client.statistics("level=city&country=YT").items.map { it.name })
+            assertEquals(listOf("North"), client.statistics("level=state&country=YT").items.map { it.name })
+
+            for (query in listOf(
+                "level=street&state=YT-01&city=XT-01-A", "level=street&country=YT&city=XT-01-A",
+                "level=city&state=XT", "level=state&country=XX",
+            )) {
+                val response = client.get("/v1/public/map/statistics?$query")
+                assertEquals(HttpStatusCode.BadRequest, response.status, query)
+                assertEquals("""{"error":"invalid_statistics_query"}""", response.bodyAsText())
+            }
+        }
     }
 
     @Test

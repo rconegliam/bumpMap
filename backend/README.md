@@ -78,6 +78,26 @@ has `items` and `total`. Each item includes the segment
 count, measured kilometres, mean speed and penalty, and obstacle totals.
 Use `limit` from 1 to 100 (default 50) and a zero-based `offset` (default 0).
 
+Use optional filters with administrative area IDs:
+
+| `level` | Available filters |
+| --- | --- |
+| `street` | `country`, `state`, `city` |
+| `city` | `country`, `state` |
+| `state` | `country` |
+| `country` | none |
+
+Filters can be used alone or combined, e.g.
+`/v1/public/map/statistics?level=street&country=BR&state=BR-SP&sort=worst`.
+When combined, areas must belong to the same hierarchy. Invalid, unknown,
+incompatible or duplicate filters return `400 invalid_statistics_query`.
+Valid areas without matching measurements return an empty list. Filters apply
+before sorting, calculating `total`, and pagination.
+`GET /v1/public/map/statistics/areas` lists supported areas as
+`{id, name, level, parent_id}` entries (root countries have no parent).
+The authenticated `/v1/map/statistics` and `/v1/map/statistics/areas` use the
+same contract.
+
 Statistics include qualifying recorded passages. The area is assigned by
 the midpoint of each measured segment. A street must have an OpenStreetMap
 name and match within 25 metres of that midpoint within the segment's city.

@@ -30,9 +30,16 @@ internal fun Route.mapStatisticsRoutes(store: ObservationStore, publicReads: Pub
                     call.respond(HttpStatusCode.BadRequest, ApiError("invalid_statistics_query"))
                     return@get
                 }
-                if (publicReads != null) {
-                    publicReads.respond(call) { store.mapStatistics(query) }
-                } else call.respond(withContext(Dispatchers.IO) { store.mapStatistics(query) })
+                val result = if (publicReads != null) {
+                    publicReads.run(call) { StatisticsResult(store.mapStatistics(query)) } ?: return@get
+                } else withContext(Dispatchers.IO) { StatisticsResult(store.mapStatistics(query)) }
+                val page = result.page
+                if (page == null) call.respond(HttpStatusCode.BadRequest, ApiError("invalid_statistics_query"))
+                else call.respond(page)
+            }
+            get("/areas") {
+                if (publicReads != null) publicReads.respond(call, store::statisticsAreas)
+                else call.respond(withContext(Dispatchers.IO) { store.statisticsAreas() })
             }
         }
         if (publicReads == null) authenticate("map-read", build = endpoints) else endpoints()
@@ -40,8 +47,13 @@ internal fun Route.mapStatisticsRoutes(store: ObservationStore, publicReads: Pub
 }
 
 internal enum class MapStatisticsLevel(val parameter: String) {
-    CITY("city"), STATE("state"), COUNTRY("country"), STREET("street"),
+    STREET("street"), CITY("city"), STATE("state"), COUNTRY("country");
+
+    val ancestors: List<MapStatisticsLevel> get() = entries.drop(ordinal + 1)
 }
+
+private data class StatisticsResult(val page: MapStatisticsPage?)
+private val adminAreaId = Regex("[A-Za-z0-9-]{1,40}")
 
 internal enum class MapStatisticsSort(val parameter: String, val order: String) {
     BEST("best", "average_penalty_points ASC"),
@@ -54,6 +66,7 @@ internal data class MapStatisticsQuery(
     val sort: MapStatisticsSort,
     val limit: Int,
     val offset: Int,
+    val filters: Map<MapStatisticsLevel, String>,
 ) {
     companion object {
         fun parse(parameters: Parameters): MapStatisticsQuery? {
@@ -64,7 +77,15 @@ internal data class MapStatisticsQuery(
             val limit = (parameters["limit"] ?: "50").toIntOrNull() ?: return null
             val offset = (parameters["offset"] ?: "0").toIntOrNull() ?: return null
             if (limit !in 1..100 || offset < 0) return null
-            return MapStatisticsQuery(level, sort, limit, offset)
+            val filters = buildMap {
+                for (area in MapStatisticsLevel.STREET.ancestors) {
+                    val values = parameters.getAll(area.parameter) ?: continue
+                    val id = values.singleOrNull() ?: return null
+                    if (area !in level.ancestors || !adminAreaId.matches(id)) return null
+                    put(area, id)
+                }
+            }
+            return MapStatisticsQuery(level, sort, limit, offset, filters)
         }
     }
 }
