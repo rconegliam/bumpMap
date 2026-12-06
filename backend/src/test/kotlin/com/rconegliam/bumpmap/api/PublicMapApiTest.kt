@@ -155,7 +155,7 @@ class PublicMapApiTest {
                     assertEquals(3, segment.properties.potholes)
                     assertEquals(3, segment.properties.passages)
                     assertEquals("fair", segment.properties.mapQuality)
-                    assertEquals(15L, segment.properties.penaltyPoints)
+                    assertEquals(10L, segment.properties.penaltyPoints)
                     assertEquals(
                         Json.decodeFromString<Geometry>("""{"type":"LineString","coordinates":[[0.1,0.1],[0.101,0.1]]}"""),
                         segment.geometry,

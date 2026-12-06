@@ -22,6 +22,21 @@ body { margin: 0; }
 h1, h2, h3, p { margin: 0; }
 button, input { font: inherit; }
 button { cursor: pointer; }
+.table-sort { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: inherit; }
+.table-sort span { color: var(--subtle); }
+.table-sort:hover { text-decoration: underline; }
+@media print { .table-sort span { display: none; } }
+.public-ad {
+    margin-block: 1.5rem;
+    min-block-size: 6rem;
+    padding: .75rem;
+    border: 1px solid var(--edge);
+    border-radius: .65rem;
+    color: var(--subtle);
+    text-align: center;
+    font-size: .8rem;
+}
+.public-ad .adsbygoogle { display: block; }
 :focus-visible { outline: 3px solid #1565c0; outline-offset: 2px; }
 .wrap { width: min(100% - 2rem, 76rem); margin-inline: auto; }
 .top { background: white; border-bottom: 1px solid var(--edge); }

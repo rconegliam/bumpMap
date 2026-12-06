@@ -1,5 +1,7 @@
 package com.rconegliam.bumpmap.api
 
+import java.sql.Connection
+import java.sql.PreparedStatement
 import java.sql.ResultSet
 import javax.sql.DataSource
 import kotlinx.serialization.SerialName
@@ -21,16 +23,43 @@ internal data class MapStatisticsItem(
     @SerialName("average_penalty_points") val averagePenaltyPoints: Double,
     val potholes: Long,
     @SerialName("speed_bumps") val speedBumps: Long,
+    @SerialName("ranking_position") val rankingPosition: Long? = null,
 )
 
-internal fun DataSource.readMapStatistics(query: MapStatisticsQuery): MapStatisticsPage =
+@Serializable
+internal data class MapStatisticsArea(
+    val id: String,
+    val name: String,
+    val level: String,
+    @SerialName("parent_id") val parentId: String? = null,
+)
+
+internal fun DataSource.readStatisticsAreas(): List<MapStatisticsArea> = connection.use { connection ->
+    connection.createStatement().use { statement ->
+        statement.queryTimeout = 8
+        statement.executeQuery("SELECT id, name, level, parent_id FROM map_admin_areas ORDER BY id COLLATE \"C\"").use { rows ->
+            buildList {
+                while (rows.next()) add(MapStatisticsArea(
+                    rows.getString("id"), rows.getString("name"), rows.getString("level"), rows.getString("parent_id"),
+                ))
+            }
+        }
+    }
+}
+
+internal fun DataSource.readMapStatistics(query: MapStatisticsQuery): MapStatisticsPage? =
     connection.use { connection ->
+        if (!connection.validStatisticsFilters(query.filters)) return@use null
         connection.prepareStatement(statisticsSql(query)).use { statement ->
             statement.queryTimeout = 15
             val areaLevel = if (query.level == MapStatisticsLevel.STREET) MapStatisticsLevel.CITY else query.level
-            statement.setString(1, areaLevel.parameter)
-            statement.setInt(2, query.limit)
-            statement.setInt(3, query.offset)
+            var position = 1
+            if (query.filters.isNotEmpty()) {
+                position = statement.bindScope(position, areaLevel, query.filters)
+            }
+            statement.setString(position++, areaLevel.parameter)
+            statement.setInt(position++, query.limit)
+            statement.setInt(position, query.offset)
             statement.executeQuery().use { rows ->
                 check(rows.next()) // The total is returned even when the requested page is empty.
                 val total = rows.getLong("total")
@@ -43,6 +72,44 @@ internal fun DataSource.readMapStatistics(query: MapStatisticsQuery): MapStatist
             }
         }
     }
+
+private fun Connection.validStatisticsFilters(filters: Map<MapStatisticsLevel, String>): Boolean {
+    val deepest = filters.keys.minByOrNull { it.ordinal } ?: return true
+    val ancestors = filters - deepest
+    return prepareStatement("SELECT 1 FROM ${scopeSql(deepest, ancestors)} AND area.id = ?").use { statement ->
+        statement.queryTimeout = 8
+        val position = statement.bindScope(1, deepest, ancestors)
+        statement.setString(position, filters.getValue(deepest))
+        statement.executeQuery().use { it.next() }
+    }
+}
+
+private fun PreparedStatement.bindScope(
+    start: Int,
+    level: MapStatisticsLevel,
+    filters: Map<MapStatisticsLevel, String>,
+): Int {
+    setString(start, level.parameter)
+    filters.values.forEachIndexed { index, id -> setString(start + 1 + index, id) }
+    return start + 1 + filters.size
+}
+
+private fun scopeSql(level: MapStatisticsLevel, filters: Map<MapStatisticsLevel, String>): String {
+    val aliases = listOf("area", "parent", "grandparent")
+    fun alias(ancestor: MapStatisticsLevel) = aliases[ancestor.ordinal - level.ordinal]
+    val joins = level.ancestors.takeWhile { it.ordinal <= (filters.keys.maxOfOrNull { it.ordinal } ?: level.ordinal) }
+    return buildString {
+        append("map_admin_areas area")
+        for (ancestor in joins) {
+            val current = alias(ancestor)
+            val previous = aliases[ancestor.ordinal - level.ordinal - 1]
+            append(" JOIN map_admin_areas $current ON $current.id = $previous.parent_id")
+            append(" AND $current.level = '${ancestor.parameter}'")
+        }
+        append(" WHERE area.level = ?")
+        for (ancestor in filters.keys) append(" AND ${alias(ancestor)}.id = ?")
+    }
+}
 
 private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsItem {
     val areaId = getString("area_id")
@@ -70,6 +137,7 @@ private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsIt
         averagePenaltyPoints = getDouble("average_penalty_points"),
         potholes = getLong("potholes"),
         speedBumps = getLong("speed_bumps"),
+        rankingPosition = getLong("ranking_position").takeUnless { wasNull() },
     )
 }
 
@@ -77,9 +145,25 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
     val matchStreets = query.level == MapStatisticsLevel.STREET
     val streetName = if (matchStreets) "street.name" else "NULL::text"
     val streetMatch = if (matchStreets) STREET_MATCH else ""
-    val order = "${query.sort.order}, area_id COLLATE \"C\", street_name COLLATE \"C\""
+    val scoped = query.filters.isNotEmpty()
+    val areaLevel = if (matchStreets) MapStatisticsLevel.CITY else query.level
+    val scopedAreas = if (scoped) """
+        scoped_areas AS MATERIALIZED (
+            SELECT area.id, area.geom FROM ${scopeSql(areaLevel, query.filters)}
+        ),
+    """.trimIndent() else ""
+    val scopeJoin = if (scoped) "JOIN scoped_areas scope ON scope.id = area.id" else ""
+    val bounds = if (scoped) "AND observation.geometry && (SELECT ST_Extent(geom)::geometry FROM scoped_areas)" else ""
+    val tieBreakers = "area_id COLLATE \"C\", street_name COLLATE \"C\""
+    val defaultOrder = "${query.sort.order}, $tieBreakers"
+    val order = query.column?.let { "${it.expression} ${query.direction} NULLS LAST, $tieBreakers" } ?: defaultOrder
+    val rank = if (query.column == null) "NULL::bigint" else "ROW_NUMBER() OVER (ORDER BY $defaultOrder)"
+    val names = if (query.column == MapStatisticsColumn.PLACE) "JOIN map_admin_areas named ON named.id = grouped.area_id" else ""
+    val place = if (query.column == MapStatisticsColumn.PLACE) {
+        ", COALESCE(street_name, named.name) COLLATE \"und-x-icu\" AS place_name"
+    } else ""
     return """
-        WITH matched AS (
+        WITH $scopedAreas matched AS (
             SELECT area.id AS area_id, $streetName AS street_name,
                    ST_Length(observation.geometry::geography) AS length_metres,
                    LEAST((props.value->>'speed_kmh')::double precision, 300) AS speed_kmh,
@@ -100,17 +184,19 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
                 ORDER BY area.id COLLATE "C"
                 LIMIT 1
             ) area ON true
+            $scopeJoin
             $streetMatch
             WHERE props.value->>'kind' = 'segment'
               AND props.value->>'recording_id' IS NOT NULL
               AND props.value->>'potholes' IS NOT NULL
               AND props.value->>'speed_bumps' IS NOT NULL
               AND (props.value->>'roughness' IS NOT NULL OR props.value->>'score' IS NOT NULL)
+              $bounds
         ), grouped AS MATERIALIZED (
             SELECT area_id, street_name, COUNT(*) AS segment_count, SUM(length_metres) / 1000 AS observed_km,
                    AVG(speed_kmh) AS average_speed_kmh,
                    AVG(bumpmap_map_penalty(COALESCE(bumpmap_pavement_score(roughness), score),
-                                           speed_kmh, potholes, speed_bumps)) AS average_penalty_points,
+                                           potholes)) AS average_penalty_points,
                    SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps
             FROM matched
             GROUP BY area_id, street_name
@@ -118,7 +204,11 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
         SELECT totals.total, page.*, area.name AS area_name, parent.name AS parent_name,
                grandparent.name AS grandparent_name
         FROM (SELECT COUNT(*) AS total FROM grouped) totals
-        LEFT JOIN (SELECT * FROM grouped ORDER BY $order LIMIT ? OFFSET ?) page ON true
+        LEFT JOIN (
+            SELECT grouped.*, $rank AS ranking_position $place
+            FROM grouped $names
+            ORDER BY $order LIMIT ? OFFSET ?
+        ) page ON true
         LEFT JOIN map_admin_areas area ON area.id = page.area_id
         LEFT JOIN map_admin_areas parent ON parent.id = area.parent_id
         LEFT JOIN map_admin_areas grandparent ON grandparent.id = parent.parent_id

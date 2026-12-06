@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.work.ExistingWorkPolicy
-import com.rconegliam.bumpmap.BuildConfig
 import com.rconegliam.bumpmap.R
 import com.rconegliam.bumpmap.sync.RecordingSync
 import com.rconegliam.bumpmap.sync.rememberSyncState
@@ -79,16 +78,6 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         HorizontalDivider(Modifier.padding(vertical = 16.dp))
 
         RecordingSyncSettings()
-
-        HorizontalDivider(Modifier.padding(vertical = 16.dp))
-
-        Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
-        Text(
-            stringResource(R.string.settings_map_data),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 8.dp),
-        )
     }
 }
 

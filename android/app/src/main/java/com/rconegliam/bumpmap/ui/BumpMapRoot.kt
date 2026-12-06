@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -32,6 +33,7 @@ private enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
     RECORD(R.string.tab_record, Icons.Filled.PlayArrow),
     REPORT(R.string.tab_report, Icons.AutoMirrored.Filled.List),
     SETTINGS(R.string.tab_settings, Icons.Filled.Settings),
+    ABOUT(R.string.tab_about, Icons.Filled.Info),
 }
 
 @Composable
@@ -59,6 +61,7 @@ fun BumpMapRoot() {
             Tab.RECORD -> RecordScreen(modifier = modifier)
             Tab.REPORT -> MunicipalReportScreen(reportCity, { reportCity = it }, modifier)
             Tab.SETTINGS -> SettingsScreen(modifier)
+            Tab.ABOUT -> AboutScreen(modifier)
         }
     }
 }

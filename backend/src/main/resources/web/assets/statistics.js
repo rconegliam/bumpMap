@@ -1,6 +1,10 @@
+import { sortableHeading } from "./table-sort.js";
+
 const pageSize = 20;
 const viewLevels = { cities: "city", states: "state", countries: "country" };
 const levels = ["street", "city", "state", "country"];
+const areaLevels = ["country", "state", "city"];
+const allAreas = { country: "allCountries", state: "allStates", city: "allCities" };
 const metrics = [
     "segment_count", "observed_km", "average_speed_kmh", "potholes", "speed_bumps", "average_penalty_points",
 ];
@@ -10,10 +14,14 @@ const messages = {
         cities: "Estatísticas por cidade", states: "Estatísticas por estado",
         countries: "Estatísticas por país", rankings: "Ranking de qualidade das vias",
         coverage: "Cobertura das medições",
-        coverageNote: "A distância soma as passagens medidas, inclusive as repetidas no mesmo trecho.",
+        coverageNote: "A distância soma as passagens medidas, inclusive as repetidas no mesmo trecho. A penalidade combina rugosidade do pavimento e buracos, sem somar pontos por lombadas ou velocidade.",
         place: "Local", rank: "Posição", level: "Agrupar por", sort: "Ordenar por",
         street: "Rua", city: "Cidade", state: "Estado", country: "País",
+        allCountries: "Todos os países", allStates: "Todos os estados", allCities: "Todas as cidades",
+        loadingAreas: "Carregando filtros geográficos…",
+        areaError: "Não foi possível carregar os filtros geográficos. Use Atualizar para tentar novamente.",
         best: "Melhores (menor penalidade média)", worst: "Piores (maior penalidade média)",
+        byColumn: "Por coluna",
         segment_count: "Trechos medidos", observed_km: "Distância medida (km)",
         average_speed_kmh: "Velocidade média (km/h)", potholes: "Buracos",
         speed_bumps: "Lombadas", average_penalty_points: "Penalidade média (pontos)",
@@ -28,10 +36,14 @@ const messages = {
         cities: "City statistics", states: "State statistics",
         countries: "Country statistics", rankings: "Road quality rankings",
         coverage: "Measurement coverage",
-        coverageNote: "Distance adds up all measured passages, including repeat trips over the same segment.",
+        coverageNote: "Distance adds up all measured passages, including repeat trips over the same segment. The penalty combines pavement roughness and potholes, with no points for speed bumps or travel speed.",
         place: "Place", rank: "Rank", level: "Group by", sort: "Sort by",
         street: "Street", city: "City", state: "State", country: "Country",
+        allCountries: "All countries", allStates: "All states", allCities: "All cities",
+        loadingAreas: "Loading geographic filters…",
+        areaError: "Could not load geographic filters. Use Refresh to try again.",
         best: "Best (lowest average penalty)", worst: "Worst (highest average penalty)",
+        byColumn: "By column",
         segment_count: "Measured segments", observed_km: "Measured distance (km)",
         average_speed_kmh: "Average speed (km/h)", potholes: "Potholes",
         speed_bumps: "Speed bumps", average_penalty_points: "Average penalty (points)",
@@ -54,6 +66,7 @@ export function createStatistics(root) {
     const title = element("h2");
     const note = element("p", "stats-note");
     const controls = element("div", "stats-controls");
+    const areaStatus = element("p", "stats-status");
     const toolbar = element("div", "stats-toolbar");
     const status = element("p", "stats-status");
     const pages = element("nav", "stats-pages");
@@ -82,6 +95,13 @@ export function createStatistics(root) {
 
     const levelSelect = select("level", levels);
     const sortSelect = select("sort", ["best", "worst"]);
+    const columnOption = label(element("option"), "byColumn");
+    columnOption.value = "column";
+    columnOption.disabled = true;
+    columnOption.hidden = true;
+    sortSelect.append(columnOption);
+    const areaSelects = Object.fromEntries(areaLevels.map(key => [key, select(key, [])]));
+    areaStatus.setAttribute("role", "status");
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     status.setAttribute("aria-atomic", "true");
@@ -91,7 +111,7 @@ export function createStatistics(root) {
     pages.append(label(previous, "previous"), label(next, "next"));
     toolbar.append(status, pages);
     root.classList.add("stats-panel");
-    root.replaceChildren(title, label(note, "coverageNote"), controls, toolbar, results);
+    root.replaceChildren(title, label(note, "coverageNote"), controls, areaStatus, toolbar, results);
     root.hidden = true;
 
     let language = "pt-BR";
@@ -100,11 +120,75 @@ export function createStatistics(root) {
     let pending;
     let page;
     let state = "loading";
+    let preset = "best";
+    let columnSort;
+    let areas;
+    let areasPending = false;
+    let areasFailed = false;
     const t = key => messages[language][key];
     const level = () => view === "rankings" ? levelSelect.value : viewLevels[view];
+    const visibleAreas = () => view ? areaLevels.filter(key => levels.indexOf(key) > levels.indexOf(level())) : [];
+
+    function renderAreaOptions() {
+        const names = new Intl.Collator(language);
+        for (const key of areaLevels) {
+            const input = areaSelects[key];
+            const previous = input.value;
+            const country = areaSelects.country.value;
+            const region = areaSelects.state.value;
+            const options = [...(areas?.values() ?? [])].filter(area => {
+                if (area.level !== key) return false;
+                if (key === "state") return !country || area.parent_id === country;
+                if (key === "city") return region ? area.parent_id === region :
+                    !country || areas.get(area.parent_id)?.parent_id === country;
+                return true;
+            }).sort((a, b) => names.compare(a.name, b.name) || a.id.localeCompare(b.id));
+            function option(text, value) {
+                const node = element("option");
+                node.value = value;
+                node.textContent = text;
+                return node;
+            }
+            input.replaceChildren(option(t(allAreas[key]), ""), ...options.map(area => option(area.name, area.id)));
+            if (options.some(area => area.id === previous)) input.value = previous;
+            input.disabled = !areas;
+        }
+    }
+
+    async function loadAreas() {
+        if (areas || areasPending || !visibleAreas().length) return;
+        areasPending = true;
+        areasFailed = false;
+        render();
+        try {
+            const response = await fetch("/v1/public/map/statistics/areas", {
+                headers: { Accept: "application/json" },
+                cache: "no-store",
+                credentials: "omit",
+                redirect: "error",
+            });
+            if (!response.ok) throw new Error("area request failed");
+            const data = await response.json();
+            if (!Array.isArray(data) || !data.every(area => typeof area?.id === "string" &&
+                typeof area.name === "string" && areaLevels.includes(area.level))) {
+                throw new Error("invalid areas");
+            }
+            areas = new Map(data.map(area => [area.id, area]));
+            renderAreaOptions();
+        } catch {
+            areasFailed = true;
+        } finally {
+            areasPending = false;
+            render();
+        }
+    }
 
     function renderTable(number) {
         const ranking = view === "rankings";
+        const focus = results.contains(document.activeElement) ? document.activeElement.dataset.sortColumn : null;
+        const sort = columnSort ?? (ranking
+            ? { column: "average_penalty_points", direction: preset === "best" ? "asc" : "desc" }
+            : { column: "segment_count", direction: "desc" });
         const table = element("table");
         const caption = element("caption");
         caption.textContent = t(ranking ? "rankings" : "coverage");
@@ -113,8 +197,12 @@ export function createStatistics(root) {
         const headings = element("tr");
         for (const key of [...(ranking ? ["rank"] : []), "place", ...metrics]) {
             const th = element("th");
-            th.scope = "col";
-            th.textContent = t(key);
+            sortableHeading(th, key, t(key), sort.column, sort.direction, language, (column, direction) => {
+                columnSort = { column, direction };
+                if (ranking) sortSelect.value = "column";
+                offset = 0;
+                load(true);
+            });
             headings.append(th);
         }
         head.append(headings);
@@ -125,7 +213,7 @@ export function createStatistics(root) {
             const row = element("tr");
             if (ranking) {
                 const rank = element("td", "stats-number");
-                rank.textContent = number.format(offset + index + 1);
+                rank.textContent = number.format(item.ranking_position ?? offset + index + 1);
                 row.append(rank);
             }
             const name = element("th", "stats-place");
@@ -149,6 +237,7 @@ export function createStatistics(root) {
         }
         table.append(caption, head, body);
         results.replaceChildren(table);
+        if (focus) results.querySelector(`button[data-sort-column="${focus}"]`)?.focus({ preventScroll: true });
     }
 
     function render() {
@@ -157,7 +246,14 @@ export function createStatistics(root) {
         const hasPrevious = offset > 0;
         const hasNext = count > 0 && offset + pageSize < page.total;
         title.textContent = view ? t(view) : "";
-        controls.hidden = view !== "rankings";
+        const geography = visibleAreas();
+        const ranking = view === "rankings";
+        controls.hidden = !ranking && !geography.length;
+        levelSelect.parentElement.hidden = sortSelect.parentElement.hidden = !ranking;
+        for (const key of areaLevels) areaSelects[key].parentElement.hidden = !geography.includes(key);
+        areaStatus.hidden = !geography.length || (!areasPending && !areasFailed);
+        areaStatus.dataset.error = String(areasFailed);
+        areaStatus.textContent = areasFailed ? t("areaError") : t("loadingAreas");
         pages.setAttribute("aria-label", t("pagination"));
         if (state !== "loading") pages.hidden = !hasPrevious && !hasNext;
         previous.setAttribute("aria-disabled", String(!hasPrevious || state === "loading"));
@@ -167,7 +263,10 @@ export function createStatistics(root) {
             number.format(offset + 1), number.format(offset + count), number.format(page.total),
         ) : t(state);
         results.hidden = !count;
-        if (count) renderTable(number);
+        results.setAttribute("aria-busy", String(state === "loading"));
+        if (count) {
+            if (state !== "loading") renderTable(number);
+        }
         else results.replaceChildren();
     }
 
@@ -176,9 +275,10 @@ export function createStatistics(root) {
         pending = undefined;
     }
 
-    async function load() {
+    async function load(keepTable = false) {
+        void loadAreas();
         cancelRequest();
-        page = undefined;
+        if (!keepTable) page = undefined;
         state = "loading";
         render();
 
@@ -186,10 +286,17 @@ export function createStatistics(root) {
         const isCurrent = () => pending === request && !request.signal.aborted;
         const params = new URLSearchParams({
             level: level(),
-            sort: view === "rankings" ? sortSelect.value : "coverage",
+            sort: view === "rankings" ? preset : "coverage",
             limit: pageSize,
             offset,
         });
+        if (columnSort) {
+            params.set("sort_by", columnSort.column);
+            params.set("direction", columnSort.direction);
+        }
+        for (const key of visibleAreas()) {
+            if (areaSelects[key].value) params.set(key, areaSelects[key].value);
+        }
         try {
             const response = await fetch(`/v1/public/map/statistics?${params}`, {
                 headers: { Accept: "application/json" },
@@ -200,12 +307,14 @@ export function createStatistics(root) {
             });
             if (!isCurrent()) return;
             if (!response.ok) {
+                page = undefined;
                 state = "requestError";
             } else {
                 const data = await response.json().catch(() => null);
                 if (!isCurrent()) return;
                 if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0 ||
                     !data.items.every(item => typeof item?.name === "string")) {
+                    page = undefined;
                     state = "malformed";
                 } else {
                     page = data;
@@ -214,6 +323,7 @@ export function createStatistics(root) {
             }
         } catch (error) {
             if (!isCurrent() || error.name === "AbortError") return;
+            page = undefined;
             state = "requestError";
         } finally {
             if (isCurrent()) pending = undefined;
@@ -230,6 +340,18 @@ export function createStatistics(root) {
     for (const control of [levelSelect, sortSelect]) {
         control.addEventListener("change", () => {
             if (view !== "rankings") return;
+            if (control === sortSelect) {
+                preset = sortSelect.value;
+                columnSort = undefined;
+            }
+            offset = 0;
+            load();
+        });
+    }
+    for (const [index, key] of areaLevels.entries()) {
+        areaSelects[key].addEventListener("change", () => {
+            for (const child of areaLevels.slice(index + 1)) areaSelects[child].value = "";
+            renderAreaOptions();
             offset = 0;
             load();
         });
@@ -241,6 +363,7 @@ export function createStatistics(root) {
         language = value === "en" ? "en" : "pt-BR";
         root.lang = language;
         for (const [node, key] of labels) node.textContent = t(key);
+        renderAreaOptions();
         render();
     }
 
@@ -251,6 +374,8 @@ export function createStatistics(root) {
         }
         if (view === nextView) return;
         offset = 0;
+        columnSort = undefined;
+        sortSelect.value = preset;
         view = nextView;
         root.hidden = false;
         return load();

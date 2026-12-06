@@ -39,6 +39,12 @@ class MapStatisticsApiTest {
                     "", "level=continent", "level=city&sort=name", "level=city&limit=0",
                     "level=city&limit=101", "level=city&limit=two", "level=city&offset=-1",
                     "level=city&offset=2147483648",
+                    "level=country&country=XT", "level=state&state=XT-01", "level=city&city=XT-01-A",
+                    "level=street&city=", "level=street&state=%25", "level=street&state=XT-01&state=XT-02",
+                    "level=city&sort_by=place", "level=city&direction=asc",
+                    "level=city&sort_by=name&direction=asc", "level=city&sort_by=place&direction=down",
+                    "level=city&sort_by=place&sort_by=rank&direction=asc",
+                    "level=city&sort_by=place&direction=asc&direction=desc",
                 )
                 for (query in invalidQueries) {
                     val response = client.get("$STATISTICS_URL?$query") { bearerAuth(READ_TOKEN) }
@@ -78,7 +84,7 @@ class MapStatisticsApiTest {
                 .jsonArray.map { it.jsonObject }
                 .filter { it.getValue("id").jsonPrimitive.content in west }
                 .map { it.getValue("properties").jsonObject.getValue("penalty_points").jsonPrimitive.long }
-            assertEquals(listOf(0L, 0L, 13L, 37L, 49L), westScores.sorted())
+            assertEquals(listOf(0L, 0L, 8L, 25L, 32L), westScores.sorted())
             assertEquals(westScores.average(), alpha.averagePenaltyPoints)
 
             // Some measurements have state or country coverage only.
@@ -87,13 +93,37 @@ class MapStatisticsApiTest {
             assertEquals("Central", state.state)
             assertEquals("Testland", state.country)
             assertEquals(8L, state.segmentCount)
-            assertEquals(12.875, state.averagePenaltyPoints)
+            assertEquals(69.0 / 8, state.averagePenaltyPoints)
 
             val country = client.statistics("level=country").items.single()
             assertEquals("XT", country.id)
             assertEquals("Testland", country.country)
             assertEquals(9L, country.segmentCount)
             assertEquals(9 * MEASURED_KM, country.observedKm, 0.00001)
+        }
+    }
+
+    @Test
+    fun sortsColumnValuesAcrossPagesAndKeepsOriginalRank() = withSchema { database ->
+        seedObservations(ObservationStore(database))
+        database.connection.use { connection ->
+            connection.createStatement().use { it.executeUpdate("UPDATE map_admin_areas SET name = 'Álpha' WHERE id = 'XT-01-A'") }
+        }
+        testApplication {
+            application { statisticsApi(database) }
+            val query = "level=city&state=XT-01&limit=1"
+            val alpha = client.statistics("$query&sort_by=place&direction=asc")
+            assertEquals(3L, alpha.total)
+            assertEquals("Álpha", alpha.items.single().name)
+            assertEquals(3L, alpha.items.single().rankingPosition)
+            assertEquals("Beta", client.statistics("$query&sort_by=place&direction=asc&offset=1").items.single().name)
+            assertEquals("Gamma", client.statistics("$query&sort_by=place&direction=desc").items.single().name)
+            assertEquals("Álpha", client.statistics("$query&sort_by=segment_count&direction=desc").items.single().name)
+            assertEquals("Álpha", client.statistics("$query&sort_by=rank&direction=desc").items.single().name)
+            assertEquals(1L, client.statistics("$query&sort_by=rank&direction=asc").items.single().rankingPosition)
+            for (column in listOf("observed_km", "average_speed_kmh", "potholes", "speed_bumps", "average_penalty_points")) {
+                assertEquals(3L, client.statistics("$query&sort_by=$column&direction=desc").total)
+            }
         }
     }
 
@@ -117,7 +147,7 @@ class MapStatisticsApiTest {
             assertEquals(1L, beta.segmentCount)
             assertEquals(3 * MEASURED_KM, alpha.observedKm, 0.00001)
             assertEquals(64.0, alpha.averageSpeedKmh)
-            assertEquals(86.0 / 3, alpha.averagePenaltyPoints)
+            assertEquals(57.0 / 3, alpha.averagePenaltyPoints)
             assertEquals(2.0, beta.averagePenaltyPoints)
             assertEquals(1L, alpha.potholes)
             assertEquals(2L, alpha.speedBumps)
@@ -136,6 +166,66 @@ class MapStatisticsApiTest {
 
     private fun Application.statisticsApi(database: DataSource) {
         bumpMapApi(ObservationStore(database), RecordingStore(database), WRITE_TOKEN, READ_TOKEN)
+    }
+
+    @Test
+    fun filtersAllStatisticsLevelsByAncestorsBeforeSortingAndPagination() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use { sql ->
+                sql.execute("""
+                    INSERT INTO map_admin_areas
+                    SELECT id, level, name, parent_id, ST_Multi(ST_MakeEnvelope(1, 1, 2, 2, 4326))
+                    FROM (VALUES ('YT', 'country', 'Otherland', NULL),
+                                 ('YT-01', 'state', 'North', 'YT'),
+                                 ('YT-01-A', 'city', 'Delta', 'YT-01')) AS areas(id, level, name, parent_id);
+                    INSERT INTO map_street_ways VALUES
+                    ('6', 'Shared Road', ST_GeomFromText('LINESTRING(1.1 1.1, 1.2 1.1)', 4326));
+                """.trimIndent())
+            }
+        }
+        val store = ObservationStore(database)
+        seedObservations(store)
+        assertTrue(store.save(listOf(Observation(
+            "Feature", UUID.randomUUID().toString(),
+            Json.decodeFromString("""{"type":"LineString","coordinates":[[1.12,1.1],[1.13,1.1]]}"""),
+            ObservationProperties(
+                kind = "segment", speedKmh = 30.0, quality = "good", score = 100, roughness = 0.75,
+                recordingId = UUID.randomUUID().toString(), potholes = 0, speedBumps = 0,
+            ),
+        ))))
+        testApplication {
+            application { statisticsApi(database) }
+            val areas = client.get("/v1/public/map/statistics/areas")
+            assertEquals(HttpStatusCode.OK, areas.status)
+            assertTrue(MapStatisticsArea("YT-01-A", "Delta", "city", "YT-01") in
+                Json.decodeFromString<List<MapStatisticsArea>>(areas.bodyAsText()))
+            val all = client.statistics("level=street")
+            assertEquals(setOf("Alpha", "Beta", "Delta"), all.items.map { it.city }.toSet())
+            val state = client.statistics("level=street&country=XT&state=XT-01&sort=worst&limit=1")
+            assertEquals(listOf("Alpha"), state.items.map { it.city })
+            assertEquals(2L, state.total)
+            val next = client.statistics("level=street&state=XT-01&sort=worst&limit=1&offset=1")
+            assertEquals(listOf("Beta"), next.items.map { it.city })
+            assertEquals(2L, next.total)
+            assertEquals(listOf("Delta"), client.statistics("level=street&country=YT").items.map { it.city })
+            assertEquals(listOf("Beta"), client.statistics("level=street&city=XT-01-B").items.map { it.city })
+            assertEquals(listOf("Alpha"), client.statistics(
+                "level=street&country=XT&state=XT-01&city=XT-01-A",
+            ).items.map { it.city })
+            assertEquals(MapStatisticsPage(emptyList(), 0), client.statistics("level=street&city=XT-01-D"))
+            assertEquals(listOf("Delta"), client.statistics("level=city&state=YT-01").items.map { it.name })
+            assertEquals(listOf("Delta"), client.statistics("level=city&country=YT").items.map { it.name })
+            assertEquals(listOf("North"), client.statistics("level=state&country=YT").items.map { it.name })
+
+            for (query in listOf(
+                "level=street&state=YT-01&city=XT-01-A", "level=street&country=YT&city=XT-01-A",
+                "level=city&state=XT", "level=state&country=XX",
+            )) {
+                val response = client.get("/v1/public/map/statistics?$query")
+                assertEquals(HttpStatusCode.BadRequest, response.status, query)
+                assertEquals("""{"error":"invalid_statistics_query"}""", response.bodyAsText())
+            }
+        }
     }
 
     @Test
@@ -160,9 +250,9 @@ class MapStatisticsApiTest {
             assertEquals(2L, summary.getValue("passages").jsonPrimitive.long)
             assertEquals(1L, summary.getValue("potholes").jsonPrimitive.long)
             assertTrue(summary.getValue("last_update").jsonPrimitive.content.startsWith("20"))
-            assertEquals(2L, summary.getValue("quality").jsonObject.getValue("poor").jsonPrimitive.long)
+            assertEquals(1L, summary.getValue("quality").jsonObject.getValue("poor").jsonPrimitive.long)
             val segments = dashboard.getValue("segments").jsonArray
-            assertEquals(listOf(37L, 21L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
+            assertEquals(listOf(25L, 13L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
             assertEquals("Shared Road", dashboard.getValue("streets").jsonArray.first()
                 .jsonObject.getValue("name").jsonPrimitive.content)
             assertEquals(3, dashboard.getValue("map").jsonObject.getValue("features").jsonArray.size)
@@ -216,7 +306,7 @@ class MapStatisticsApiTest {
             application { statisticsApi(database) }
             for ((city, penalty, potholes, bumps) in listOf(
                 listOf("XT-01-A", "10", "1", "0"),
-                listOf("XT-01-B", "82", "2", "1"),
+                listOf("XT-01-B", "65", "2", "1"),
             )) {
                 val response = client.get("/v1/public/map/municipal?city=$city")
                 assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())

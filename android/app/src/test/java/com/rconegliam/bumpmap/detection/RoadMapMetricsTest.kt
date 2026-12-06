@@ -48,15 +48,15 @@ class RoadMapMetricsTest {
     }
 
     @Test
-    fun moreObstaclesAddPointsAndFasterSmoothRoadsRankBest() {
+    fun potholesAddPointsButSpeedAndSpeedBumpsDoNot() {
         val best = RoadMapMetrics(60.0, 100, 0, 0)
         val slow = best.copy(meanSpeedKmh = 20.0)
         val bump = best.copy(speedBumps = 1)
         val hole = best.copy(potholes = 1)
         val holes = best.copy(potholes = 3)
 
-        assertTrue(best.penaltyPoints < slow.penaltyPoints)
-        assertTrue(slow.penaltyPoints < bump.penaltyPoints)
+        assertEquals(best.penaltyPoints, slow.penaltyPoints)
+        assertEquals(best.penaltyPoints, bump.penaltyPoints)
         assertTrue(bump.penaltyPoints < hole.penaltyPoints)
         assertTrue(hole.penaltyPoints < holes.penaltyPoints)
         assertEquals(RoadQuality.GOOD, best.quality)
@@ -69,9 +69,9 @@ class RoadMapMetricsTest {
         val metrics = roughness.map { checkNotNull(RoadMapMetrics.from(archivedSegment(it))) }
 
         assertEquals(listOf(100, 100, 99, 91, 90, 51, 43, 42, 0), metrics.map { it.pavementScore })
-        assertEquals(listOf(5L, 5L, 5L, 7L, 8L, 17L, 19L, 20L, 30L), metrics.map { it.penaltyPoints })
+        assertEquals(listOf(0L, 0L, 0L, 2L, 3L, 12L, 14L, 15L, 25L), metrics.map { it.penaltyPoints })
         assertEquals(
-            List(4) { RoadQuality.GOOD } + List(3) { RoadQuality.FAIR } + List(2) { RoadQuality.POOR },
+            List(5) { RoadQuality.GOOD } + List(3) { RoadQuality.FAIR } + RoadQuality.POOR,
             metrics.map { it.quality },
         )
     }
@@ -86,27 +86,27 @@ class RoadMapMetricsTest {
         assertEquals(publication, feature.toJson())
 
         feature.removeProperty("roughness")
-        assertEquals(RoadQuality.POOR, RoadMapMetrics.from(feature)?.quality)
+        assertEquals(RoadQuality.FAIR, RoadMapMetrics.from(feature)?.quality)
         feature.addNumberProperty("roughness", -1.0)
-        assertEquals(RoadQuality.POOR, RoadMapMetrics.from(feature)?.quality)
+        assertEquals(RoadQuality.FAIR, RoadMapMetrics.from(feature)?.quality)
     }
 
     @Test
-    fun calibratedMapRatingStillAccountsForEachObstacleAndRewardsSmoothSpeed() {
+    fun calibratedMapRatingCombinesRoughnessWithPotholes() {
         val smooth = archivedSegment(0.60)
         val slow = checkNotNull(RoadMapMetrics.from(smooth))
         smooth.addNumberProperty(MEAN_SPEED, 60.0)
         val fast = checkNotNull(RoadMapMetrics.from(smooth))
-        assertEquals(5L, slow.penaltyPoints - fast.penaltyPoints)
+        assertEquals(slow.penaltyPoints, fast.penaltyPoints)
 
-        val rough = archivedSegment(2.0)
+        val rough = archivedSegment(2.2)
         val baseline = checkNotNull(RoadMapMetrics.from(rough))
         rough.addNumberProperty(POTHOLE_COUNT, 1)
         val pothole = checkNotNull(RoadMapMetrics.from(rough))
         rough.addNumberProperty(SPEED_BUMP_COUNT, 2)
         val obstacles = checkNotNull(RoadMapMetrics.from(rough))
         assertEquals(20L, pothole.penaltyPoints - baseline.penaltyPoints)
-        assertEquals(24L, obstacles.penaltyPoints - pothole.penaltyPoints)
+        assertEquals(pothole.penaltyPoints, obstacles.penaltyPoints)
         assertEquals(RoadQuality.POOR, baseline.quality)
         assertEquals(RoadQuality.BAD, pothole.quality)
     }

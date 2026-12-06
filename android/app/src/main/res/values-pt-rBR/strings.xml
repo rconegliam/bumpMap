@@ -4,7 +4,8 @@
 
     <string name="tab_map">Mapa</string>
     <string name="tab_record">Gravar</string>
-    <string name="tab_settings">Configurações</string>
+    <string name="tab_settings">Ajustes</string>
+    <string name="tab_about">Sobre</string>
 
     <string name="map_no_data">Ainda não há trechos medidos nesta área.</string>
     <string name="map_unavailable">Não foi possível acessar o servidor do BumpMap. Mova o mapa para tentar de novo.</string>
@@ -26,7 +27,7 @@
     <string name="map_zoom_for_more">Aproxime o mapa para ver mais vias compartilhadas.</string>
     <string name="map_mean_speed_value">Velocidade média de %1$.1f km/h</string>
     <string name="map_obstacle_counts">Buracos %1$d · Lombadas %2$d</string>
-    <string name="map_penalty_points">Pontos de penalidade %1$d</string>
+    <string name="map_penalty_points">Penalidade (rugosidade e buracos): %1$d pontos</string>
 
     <string name="record_title">Gravador de trajeto</string>
     <string name="record_description">Dirija com o celular preso num suporte. O BumpMap mede o balanço do carro, dá uma nota para cada trecho da rua e detecta buracos e lombadas automaticamente.</string>
@@ -75,9 +76,12 @@
 
     <string name="settings_language">Idioma</string>
     <string name="language_system">Padrão do sistema</string>
-    <string name="settings_about">Sobre</string>
-    <string name="settings_version">Versão %1$s</string>
-    <string name="settings_map_data">Dados do mapa © colaboradores do OpenStreetMap. Mapa base por OpenFreeMap.</string>
+    <string name="about_version">Versão %1$s</string>
+    <string name="about_developer">Desenvolvedor</string>
+    <string name="about_website">Site</string>
+    <string name="about_website_description">Explore o mapa de qualidade das vias e os relatórios municipais no site do BumpMap.</string>
+    <string name="about_website_error">Não foi possível abrir o site em um navegador.</string>
+    <string name="about_map_data">Dados do mapa © colaboradores do OpenStreetMap. Mapa base por OpenFreeMap.</string>
     <string name="sync_title">Sincronização com o servidor</string>
     <string name="sync_description">Durante a viagem, o BumpMap envia automaticamente trechos medidos, velocidades médias e buracos e lombadas detectados.</string>
     <string name="sync_mobile_data">Enviar pelos dados móveis</string>

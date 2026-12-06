@@ -57,8 +57,8 @@ Detection thresholds live in `DetectionConfig` and can be calibrated with real d
 
 The shared map recalculates the pavement score from the recorded roughness, including
 for older observations. Roughness up to 0.75 m/s² scores 100 and 2.5 m/s² or
-more scores 0. Mean measured speed and obstacle counts also contribute to the
-map rating.
+more scores 0. The map penalty combines the pavement score and pothole counts.
+Mean speed and speed-bump counts are displayed separately and do not affect the penalty.
 
 ## Central storage
 

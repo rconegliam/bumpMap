@@ -70,7 +70,7 @@ private val municipalSql = """
     ), ratings AS (
         SELECT road_id,
                ROUND(AVG(CASE WHEN fully_in_city THEN penalty
-                         ELSE penalty - potholes * 20::bigint - speed_bumps * 12::bigint
+                         ELSE penalty - potholes * 20::bigint
                          END))::bigint AS penalty,
                MAX(potholes) FILTER (WHERE fully_in_city) AS potholes,
                MAX(speed_bumps) FILTER (WHERE fully_in_city) AS speed_bumps,
