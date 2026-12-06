@@ -4,7 +4,7 @@
 
     <string name="tab_map">Mapa</string>
     <string name="tab_record">Gravar</string>
-    <string name="tab_settings">Configurações</string>
+    <string name="tab_settings">Ajustes</string>
     <string name="tab_about">Sobre</string>
 
     <string name="map_no_data">Ainda não há trechos medidos nesta área.</string>
