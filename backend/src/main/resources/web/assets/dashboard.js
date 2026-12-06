@@ -199,10 +199,10 @@ function render() {
     const rank = ["#", (_, rank) => String(rank), (_, rank) => rank];
     const name = row => row.name;
     const street = ["street", name, name];
-    const quality = row => t(row.quality);
     const field = key => [key, row => number(row[key]), row => row[key]];
     renderTable(byId("municipal-segments"), data.segments, [
-        rank, street, field("penalty"), ["quality", quality, quality], field("potholes"),
+        rank, street, field("penalty"), ["quality", row => t(row.quality), row => qualityKeys.indexOf(row.quality)],
+        field("potholes"),
         field("speed_bumps"), field("passages"), ["location", coordinateLink, row => [row.latitude, row.longitude]],
     ]);
     renderTable(byId("municipal-streets"), data.streets, [
