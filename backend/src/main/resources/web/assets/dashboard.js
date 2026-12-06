@@ -58,6 +58,13 @@ const date = value => new Intl.DateTimeFormat(language, {
 const element = (tag, text) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text });
 const svg = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
 
+function speedBumpsPerKm({ speed_bumps, km }) {
+    if (km <= 0) return "—";
+    const rate = speed_bumps / km;
+    const minimum = 0.01;
+    return rate > 0 && rate < minimum ? `< ${number(minimum)}` : number(rate);
+}
+
 function url(path) {
     const search = new URLSearchParams();
     if (selected) search.set("city", selected);
@@ -149,7 +156,7 @@ function render() {
         passages: number(summary.passages),
         potholes: number(summary.potholes),
         speed_bumps: number(summary.speed_bumps),
-        speed_bumps_per_km: summary.km > 0 ? number(summary.speed_bumps / summary.km) : "—",
+        speed_bumps_per_km: speedBumpsPerKm(summary),
     };
     const kpis = byId("municipal-kpis");
     kpis.replaceChildren(...Object.entries(metrics).map(([key, value]) => {
