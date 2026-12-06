@@ -26,14 +26,6 @@ internal data class PilotViewport(val features: List<Feature>, val hasMore: Bool
 internal object PilotMapApi {
     private val gson = Gson()
 
-    fun objectArchiveStatus(): Int = connection("/v2/recordings/config").run {
-        try {
-            responseCode
-        } finally {
-            disconnect()
-        }
-    }
-
     fun registerInstallation(
         installationId: String,
         token: String,

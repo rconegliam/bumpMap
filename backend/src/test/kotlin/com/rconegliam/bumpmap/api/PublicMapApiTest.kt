@@ -30,7 +30,8 @@ class PublicMapApiTest {
     fun installationsContributeToTheSamePublicMapWithoutExposingTripGeometry() {
         val installations = List(2) { UUID.randomUUID() }
         val tokens = listOf("a".repeat(64), "b".repeat(64))
-        val recordings = installations.map { UUID.nameUUIDFromBytes("$it/bumpmap_trip".encodeToByteArray()) }
+        val tripName = "bumpmap_summary_trimmed_${UUID.randomUUID()}"
+        val recordings = installations.map { UUID.nameUUIDFromBytes("$it/$tripName".encodeToByteArray()) }
         val road = "test-road-${UUID.randomUUID()}"
         val trips = recordings.mapIndexed { index, recording ->
             Observation(
@@ -40,7 +41,7 @@ class PublicMapApiTest {
                     """{"type":"LineString","coordinates":[[0.1003,0.1001],[0.1006,0.1001]]}""",
                 ),
                 properties = ObservationProperties(
-                    kind = "segment", quality = "good", score = 90, roughness = 0.7, speedKmh = 20.0 + index * 20,
+                    kind = "segment", roughness = 0.7, speedKmh = 20.0 + index * 20,
                     recordingId = recording.toString(), potholes = index, speedBumps = 0,
                 ),
             )
@@ -102,10 +103,12 @@ class PublicMapApiTest {
                             contentType(ContentType.Application.OctetStream)
                             setBody(byteArrayOf())
                         }.status
-                    suspend fun publish(trip: Observation, token: String?) = client.post("/v1/observations") {
+                    suspend fun publish(trip: Observation, token: String?, useSummary: Boolean = true) =
+                        client.post(if (useSummary) "/v1/observations?recording_name=${tripName}_0.ndjson" else "/v1/observations") {
                         token?.let { bearerAuth(it) }
                         contentType(ContentType.Application.Json)
-                        setBody("""{"type":"FeatureCollection","features":[${Json.encodeToString(trip)}]}""")
+                        val observation = if (useSummary) trip.copy(properties = trip.properties.copy(peak = null)) else trip
+                        setBody("""{"type":"FeatureCollection","features":[${Json.encodeToString(observation)}]}""")
                     }.status
 
                     assertEquals(HttpStatusCode.Unauthorized, upload(recordings[0], null))
@@ -116,10 +119,10 @@ class PublicMapApiTest {
                     assertEquals(HttpStatusCode.NoContent, register(installations[0], tokens[0]))
                     assertEquals(HttpStatusCode.Conflict, register(installations[0], tokens[1]))
                     assertEquals(HttpStatusCode.Forbidden, upload(recordings[0], tokens[1]))
-                    assertEquals(HttpStatusCode.Forbidden, publish(trips[0], tokens[0]))
+                    assertEquals(HttpStatusCode.BadRequest, publish(trips[0], tokens[0], useSummary = false))
                     for (index in installations.indices) {
                         repeat(2) {
-                            assertEquals(HttpStatusCode.NoContent, upload(recordings[index], tokens[index]))
+                            assertEquals(HttpStatusCode.Forbidden, upload(recordings[index], tokens[index]))
                             assertEquals(HttpStatusCode.OK, publish(trips[index], tokens[index]))
                         }
                     }
@@ -131,7 +134,7 @@ class PublicMapApiTest {
                     for (event in events) {
                         val installation = recordings.indexOf(UUID.fromString(event.properties.recordingId))
                         val token = tokens.getOrNull(installation) ?: "legacy-test-token"
-                        repeat(2) { assertEquals(HttpStatusCode.OK, publish(event, token)) }
+                        repeat(2) { assertEquals(HttpStatusCode.OK, publish(event, token, useSummary = installation >= 0)) }
                     }
                     assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/observations?bbox=0,0,1,1") {
                         bearerAuth(tokens[0])

@@ -5,16 +5,19 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-internal const val SUMMARY_PREFIX = "bumpmap_summary_"
+internal const val SUMMARY_PREFIX = "bumpmap_summary_trimmed_"
 
-/** Stages derived observations for upload, including detections left by earlier app versions. */
+/** Stages only observations that passed the trip privacy filter. */
 internal object DetectionStore {
-    private const val DIR = "detections"
+    private const val DIR = "trimmed-detections"
 
     fun newSummary(context: Context, tripId: UUID, block: Int): File =
-        File(dir(context), "$SUMMARY_PREFIX${tripId}_$block.ndjson").also {
+        summaryPath(context, tripId, block).also {
             if (!it.createNewFile()) throw IOException("Summary file already exists")
         }
+
+    fun summaryPath(context: Context, tripId: UUID, block: Int): File =
+        File(dir(context), "$SUMMARY_PREFIX${tripId}_$block.ndjson")
 
     fun list(context: Context): List<File> =
         dir(context).listFiles { file -> file.extension == "ndjson" }

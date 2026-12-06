@@ -36,6 +36,7 @@ import com.rconegliam.bumpmap.detection.RoadAnalyzer
 import com.rconegliam.bumpmap.detection.RoadEvent
 import com.rconegliam.bumpmap.detection.RoadSegment
 import com.rconegliam.bumpmap.detection.SummaryObservations
+import com.rconegliam.bumpmap.detection.TripPrivacy
 import com.rconegliam.bumpmap.sync.RecordingSync
 import java.io.BufferedWriter
 import java.io.File
@@ -92,7 +93,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private var analyzer: RoadAnalyzer? = null
     private var liveTrip = LiveTripBuffer()
     private var liveTripChanged = false
-    private lateinit var observations: SummaryObservations
+    private lateinit var tripPrivacy: TripPrivacy
     private var closingSummary = false
     private var potholes = 0
     private var speedBumps = 0
@@ -171,7 +172,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
                     acquire(WAKE_LOCK_TIMEOUT_MS)
                 }
             resetCounters(gravitySensor != null)
-            observations = SummaryObservations(::writeDetection)
+            tripPrivacy = TripPrivacy(SummaryObservations(::writeDetection))
             analyzer = RoadAnalyzer(onSegment = ::onSegment, onEvent = ::onEvent)
             scheduleCheckpoint()
             worker.postDelayed(publisher, PUBLISH_INTERVAL_MS)
@@ -213,7 +214,13 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             worker.removeCallbacks(checkpointDeadline)
             worker.removeCallbacks(publisher)
             closingSummary = false
-            analyzer?.flushSegment()
+            analyzer?.let { activeAnalyzer ->
+                activeAnalyzer.flushSegment()
+                tripPrivacy.pendingSegmentEndNs?.let {
+                    activeAnalyzer.finishEventsThrough(it, SystemClock.elapsedRealtimeNanos())
+                }
+                tripPrivacy.finish()
+            }
             finishSummary()
             analyzer = null
             LiveTripState.publish(LiveTrip())
@@ -279,7 +286,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         lastSegment = segment
         liveTrip.add(segment)
         liveTripChanged = true
-        observations.addSegment(segment)
+        tripPrivacy.addSegment(segment)
     }
 
     private fun onEvent(event: RoadEvent) {
@@ -289,7 +296,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         }
         liveTrip.add(event)
         liveTripChanged = true
-        observations.addEvent(event)
+        tripPrivacy.addEvent(event)
         publishStatus()
     }
 
@@ -353,8 +360,8 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     }
 
     private fun advanceObservations(activeAnalyzer: RoadAnalyzer) {
-        observations.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
-        if (closingSummary && observations.pendingSegmentEndNs == null) completeCheckpoint()
+        tripPrivacy.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
+        if (closingSummary && tripPrivacy.pendingSegmentEndNs == null) completeCheckpoint()
     }
 
     private fun scheduleCheckpoint() =
@@ -363,15 +370,17 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private fun completeCheckpoint() {
         closingSummary = false
         worker.removeCallbacks(checkpointDeadline)
-        observations.pendingSegmentEndNs?.let {
-            analyzer?.finishEventsThrough(it, SystemClock.elapsedRealtimeNanos())
+        analyzer?.let { activeAnalyzer ->
+            tripPrivacy.pendingSegmentEndNs?.let {
+                activeAnalyzer.finishEventsThrough(it, SystemClock.elapsedRealtimeNanos())
+            }
+            tripPrivacy.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
         }
         finishSummary()
         if (analyzer != null) scheduleCheckpoint()
     }
 
     private fun finishSummary() {
-        observations.finishPendingSegments()
         runCatching { detectionWriter?.close() }
         detectionWriter = null
         summaryFile?.let { file ->
