@@ -13,6 +13,7 @@ import com.rconegliam.bumpmap.detection.SPEED_BUMP_COUNT
 import com.rconegliam.bumpmap.recorder.LiveTrip
 import com.rconegliam.bumpmap.recorder.LiveTripBuffer
 import kotlin.math.abs
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -21,6 +22,16 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 class LiveTripMapTest {
+    @Test
+    fun halvesOnlyPotholeCircleDimensions() {
+        for ((original, pothole) in listOf(8f to 4f, 6f to 3f, 2f to 1f)) {
+            assertArrayEquals(
+                arrayOf("match", arrayOf("get", "type"), "pothole", pothole, original),
+                obstacleCircleSize(original).toArray(),
+            )
+        }
+    }
+
     @Test
     fun convertsLatestMeasurementsToMapFeaturesWithoutChangingEarlierSnapshot() {
         val pos = GeoPoint(-23.53, -46.76)

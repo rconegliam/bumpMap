@@ -21,7 +21,9 @@ export function addObservationLayers(map, data) {
     map.addLayer({
         id: "road-events", source, type: "circle", filter: isEvent,
         paint: {
-            "circle-radius": 6, "circle-stroke-width": 2, "circle-stroke-color": "#fff",
+            "circle-radius": ["match", ["get", "type"], "pothole", 3, 6],
+            "circle-stroke-width": ["match", ["get", "type"], "pothole", 1, 2],
+            "circle-stroke-color": "#fff",
             "circle-color": ["match", ["get", "type"], "speed_bump", colors.speed_bump, colors.pothole],
         },
     });
