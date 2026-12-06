@@ -9,6 +9,8 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.concurrent.thread
 
 class PilotMapApiTest {
@@ -51,6 +53,61 @@ class PilotMapApiTest {
             assertEquals(listOf("GET", "GET"), requests.map { it.method })
             assertNull(requests[0].headers["authorization"])
             assertNull(requests[1].headers["authorization"])
+        }
+    }
+
+    @Test
+    fun municipalReportReadsLocalizedNamesAndRankingsWithoutAuthentication() {
+        val requests = mutableListOf<RecordedRequest>()
+        withStubServer(handler = { request ->
+            requests += request
+            StubResponse(200, """
+                {
+                  "city": {"id":"BR-SP-3550308","name":"São Paulo"},
+                  "cities": [{"id":"BR-SP-3550308","name":"São Paulo"}],
+                  "summary": {
+                    "km":52.11,"passages":15,"potholes":189,"speed_bumps":69,
+                    "quality":{"good":23,"fair":81,"poor":23,"bad":0},
+                    "last_update":"2026-12-06T15:25:07.371066+00:00"
+                  },
+                  "segments": [{
+                    "name":"Avenida São João","penalty":12,"quality":"fair","passages":2,"potholes":3,
+                    "speed_bumps":1,"latitude":-23.54,"longitude":-46.63
+                  }],
+                  "streets": [{"name":"Avenida São João","penalty":12.5,"segments":2,"potholes":3,"speed_bumps":1}],
+                  "map":{"type":"FeatureCollection","features":[]}
+                }
+            """.trimIndent())
+        }) { baseUrl ->
+            val report = PilotMapApi.readMunicipalReport("BR-SP-3550308", baseUrl)
+            PilotMapApi.readMunicipalReport(null, baseUrl)
+            assertEquals(
+                listOf("/v1/public/map/municipal?city=BR-SP-3550308", "/v1/public/map/municipal"),
+                requests.map { it.target },
+            )
+            requests.forEach {
+                assertEquals("GET", it.method)
+                assertNull(it.headers["authorization"])
+            }
+            assertEquals("São Paulo", report.city.name)
+            assertEquals(report.city, report.cities.single())
+            assertEquals(69L, report.summary.speedBumps)
+            assertEquals(81L, report.summary.quality.getValue("fair"))
+            assertEquals("2026-12-06T15:25:07.371066+00:00", report.summary.lastUpdate)
+            assertEquals("Avenida São João", report.segments.single().name)
+            assertEquals(1L, report.segments.single().speedBumps)
+            assertEquals(-23.54, report.segments.single().latitude, 0.0)
+            assertEquals(12.5, report.streets.single().penalty, 0.0)
+
+            val pt = NumberFormat.getNumberInstance(Locale.forLanguageTag("pt-BR")).apply { maximumFractionDigits = 2 }
+            val en = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 2 }
+            assertEquals("1,32", report.summary.speedBumpsPerKm(pt))
+            assertEquals("1.32", report.summary.speedBumpsPerKm(en))
+            val lowRate = report.summary.copy(km = 500.0, speedBumps = 1)
+            assertEquals("< 0,01", lowRate.speedBumpsPerKm(pt))
+            assertEquals("< 0.01", lowRate.speedBumpsPerKm(en))
+            assertEquals("0", lowRate.copy(speedBumps = 0).speedBumpsPerKm(pt))
+            assertEquals("—", lowRate.copy(km = 0.0).speedBumpsPerKm(pt))
         }
     }
 

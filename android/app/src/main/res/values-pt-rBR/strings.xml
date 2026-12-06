@@ -88,4 +88,33 @@
     <string name="sync_archive_full">O arquivo do servidor está cheio. Suas viagens continuam neste celular até haver espaço.</string>
     <string name="sync_rejected">O servidor recusou alguns envios. Os dados continuam neste celular para a próxima tentativa.</string>
     <string name="sync_retrying">Envio interrompido. Ele será retomado automaticamente.</string>
+
++    <string name="tab_report">Relatório</string>
+    <string name="map_show_legend">Mostrar legenda</string>
+    <string name="map_hide_legend">Ocultar legenda</string>
+    <string name="report_title">Relatório municipal</string>
+    <string name="report_municipality">Município · %1$s</string>
+    <string name="report_summary">Resumo</string>
+    <string name="report_period">Período · Todo o histórico disponível</string>
+    <string name="report_updated">Última medição recebida · %1$s</string>
+    <string name="report_no_date">Sem data registrada</string>
+    <string name="report_km">Km medidos</string>
+    <string name="report_trips">Viagens registradas</string>
+    <string name="report_bumps_per_km">Lombadas por km</string>
+    <string name="report_quality">Distribuição da qualidade das vias</string>
+    <string name="report_quality_share">%1$s (%2$s)</string>
+    <string name="report_method">A quilometragem inclui medições repetidas. A distribuição de qualidade conta os trechos medidos do OpenStreetMap. Pontuações de penalidade mais altas indicam maior prioridade para vistoria.</string>
+    <string name="report_segments">Trechos</string>
+    <string name="report_streets">Ruas</string>
+    <string name="report_top_segments">50 piores trechos</string>
+    <string name="report_top_streets">Ruas com maior penalidade média</string>
+    <string name="report_segment_count">Trechos · %1$s</string>
+    <string name="report_segment_passages">Passagens · %1$s</string>
+    <string name="report_segment_location">Ver no OpenStreetMap</string>
+    <string name="report_rank">%1$d. %2$s</string>
+    <string name="report_penalty">Penalidade · %1$s</string>
+    <string name="report_empty">Ainda não há medições para classificar.</string>
+    <string name="report_loading">Carregando medições…</string>
+    <string name="report_failure">Não foi possível carregar as medições.</string>
+    <string name="report_retry">Tentar novamente</string>
 </resources>

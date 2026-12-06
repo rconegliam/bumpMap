@@ -22,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +123,7 @@ internal fun MapScreen(
     var orientation by remember(preferences) {
         mutableStateOf(MapOrientation.fromPreference(preferences.getString("orientation", null)))
     }
+    var showLegend by remember(preferences) { mutableStateOf(preferences.getBoolean("show_legend", true)) }
     val mapView = remember { MapView(context) }
     MapLifecycle(mapView)
     val recorderStatus by RecorderState.status.collectAsStateWithLifecycle()
@@ -234,11 +236,16 @@ internal fun MapScreen(
                 showSpeed = showSpeed,
                 canZoomForMore = pilotViewport?.hasMore == true,
                 isRecording = isRecording,
+                showLegend = showLegend,
                 onFilter = {
                     filter = it
                     selection = null
                 },
                 onShowSpeed = { speedPreference = !showSpeed },
+                onToggleLegend = {
+                    showLegend = !showLegend
+                    preferences.edit().putBoolean("show_legend", showLegend).apply()
+                },
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(12.dp),
@@ -330,15 +337,14 @@ private fun MapControls(
     showSpeed: Boolean,
     canZoomForMore: Boolean,
     isRecording: Boolean,
+    showLegend: Boolean,
     onFilter: (MapFilter) -> Unit,
     onShowSpeed: () -> Unit,
+    onToggleLegend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(modifier) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (isRecording) {
-                Text(stringResource(R.string.map_current_trip), style = MaterialTheme.typography.labelMedium)
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MapFilter.entries.forEach { option ->
                     FilterChip(
@@ -348,21 +354,31 @@ private fun MapControls(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoadQuality.entries.forEach { quality ->
-                    LegendRow(ComposeColor(quality.color), stringResource(quality.labelRes), isLine = true)
+            if (showLegend) {
+                if (isRecording) {
+                    Text(stringResource(R.string.map_current_trip), style = MaterialTheme.typography.labelMedium)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoadQuality.entries.forEach { quality ->
+                        LegendRow(ComposeColor(quality.color), stringResource(quality.labelRes), isLine = true)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EventType.entries.filter { filter.event == null || it == filter.event }.forEach { type ->
+                        LegendRow(ComposeColor(type.color), stringResource(type.labelRes), isLine = false)
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EventType.entries.filter { filter.event == null || it == filter.event }.forEach { type ->
-                    LegendRow(ComposeColor(type.color), stringResource(type.labelRes), isLine = false)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = showSpeed,
+                    onClick = onShowSpeed,
+                    label = { Text(stringResource(R.string.map_show_speed)) },
+                )
+                TextButton(onClick = onToggleLegend) {
+                    Text(stringResource(if (showLegend) R.string.map_hide_legend else R.string.map_show_legend))
                 }
             }
-            FilterChip(
-                selected = showSpeed,
-                onClick = onShowSpeed,
-                label = { Text(stringResource(R.string.map_show_speed)) },
-            )
             if (canZoomForMore) {
                 Text(stringResource(R.string.map_zoom_for_more), style = MaterialTheme.typography.bodySmall)
             }

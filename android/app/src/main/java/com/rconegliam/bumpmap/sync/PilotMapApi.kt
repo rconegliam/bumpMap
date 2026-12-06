@@ -2,23 +2,30 @@ package com.rconegliam.bumpmap.sync
 
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.rconegliam.bumpmap.BuildConfig
+import com.rconegliam.bumpmap.report.MunicipalReport
 import java.io.IOException
+import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 private const val INSTALLATIONS = "/v1/installations"
 private const val OBSERVATIONS = "/v1/observations"
 private const val PUBLIC_MAP_OBSERVATIONS = "/v1/public/map/observations"
+private const val PUBLIC_MUNICIPAL_REPORT = "/v1/public/map/municipal"
 private const val MAX_VIEWPORT_PAGES = 4
 
 internal data class PilotViewport(val features: List<Feature>, val hasMore: Boolean)
 
 internal object PilotMapApi {
+    private val gson = Gson()
+
     fun objectArchiveStatus(): Int = connection("/v2/recordings/config").run {
         try {
             responseCode
@@ -98,20 +105,32 @@ internal object PilotMapApi {
         repeat(MAX_VIEWPORT_PAGES) {
             currentCoroutineContext().ensureActive()
             val after = cursor?.let { "&after=$it" }.orEmpty()
-            val connection = connection("$PUBLIC_MAP_OBSERVATIONS?bbox=$bbox$after", baseUrl = baseUrl)
-            val json = try {
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("Pilot map unavailable")
-                connection.inputStream.bufferedReader().use { it.readText() }
-            } finally {
-                connection.disconnect()
+            val page = readPublic("$PUBLIC_MAP_OBSERVATIONS?bbox=$bbox$after", baseUrl) {
+                JsonParser.parseReader(it).asJsonObject
             }
-            val page = JsonParser.parseString(json).asJsonObject
             page.getAsJsonArray("features")?.forEach { features.add(Feature.fromJson(it.toString())) }
             cursor = page.get("next_cursor")?.takeUnless { it.isJsonNull }?.asString
             if (cursor == null) return PilotViewport(features, hasMore = false)
         }
         return PilotViewport(features, hasMore = true)
     }
+
+    fun readMunicipalReport(city: String?, baseUrl: String = BuildConfig.API_BASE_URL): MunicipalReport {
+        val query = city?.let { "?city=${URLEncoder.encode(it, Charsets.UTF_8.name())}" }.orEmpty()
+        return readPublic(PUBLIC_MUNICIPAL_REPORT + query, baseUrl) { reader ->
+            gson.fromJson(reader, MunicipalReport::class.java) ?: throw IOException("Empty municipal report")
+        }
+    }
+
+    private fun <T> readPublic(path: String, baseUrl: String, read: (Reader) -> T): T =
+        connection(path, baseUrl = baseUrl).run {
+            try {
+                if (responseCode != HttpURLConnection.HTTP_OK) throw IOException("Public map data unavailable")
+                inputStream.bufferedReader().use(read)
+            } finally {
+                disconnect()
+            }
+        }
 
     private fun connection(
         path: String,

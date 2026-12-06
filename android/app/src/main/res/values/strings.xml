@@ -86,4 +86,33 @@
     <string name="sync_archive_full">The server archive is full. Your trips stay on this phone until there is space.</string>
     <string name="sync_rejected">The server refused some uploads. They stay on this phone for the next retry.</string>
     <string name="sync_retrying">Upload interrupted. It will retry automatically.</string>
+
++    <string name="tab_report">Report</string>
+    <string name="map_show_legend">Show legend</string>
+    <string name="map_hide_legend">Hide legend</string>
+    <string name="report_title">Municipal report</string>
+    <string name="report_municipality">Municipality · %1$s</string>
+    <string name="report_summary">Summary</string>
+    <string name="report_period">Period · All available history</string>
+    <string name="report_updated">Last measurement received · %1$s</string>
+    <string name="report_no_date">No date recorded</string>
+    <string name="report_km">Measured km</string>
+    <string name="report_trips">Recorded trips</string>
+    <string name="report_bumps_per_km">Speed bumps per km</string>
+    <string name="report_quality">Road quality breakdown</string>
+    <string name="report_quality_share">%1$s (%2$s)</string>
+    <string name="report_method">The distance includes repeat measurements. The quality breakdown counts measured OpenStreetMap segments. Higher penalty scores indicate higher inspection priority.</string>
+    <string name="report_segments">Segments</string>
+    <string name="report_streets">Streets</string>
+    <string name="report_top_segments">Worst road segments (top 50)</string>
+    <string name="report_top_streets">Streets with the highest average penalty</string>
+    <string name="report_segment_count">Segments · %1$s</string>
+    <string name="report_segment_passages">Passages · %1$s</string>
+    <string name="report_segment_location">View on OpenStreetMap</string>
+    <string name="report_rank">%1$d. %2$s</string>
+    <string name="report_penalty">Penalty · %1$s</string>
+    <string name="report_empty">There are no measurements to rank yet.</string>
+    <string name="report_loading">Loading measurements…</string>
+    <string name="report_failure">Could not load the measurements.</string>
+    <string name="report_retry">Try again</string>
 </resources>

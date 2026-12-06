@@ -3,6 +3,7 @@ package com.rconegliam.bumpmap.ui
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -23,11 +24,13 @@ import com.rconegliam.bumpmap.R
 import com.rconegliam.bumpmap.map.MapFollowMode
 import com.rconegliam.bumpmap.map.MapScreen
 import com.rconegliam.bumpmap.recorder.RecordScreen
+import com.rconegliam.bumpmap.report.MunicipalReportScreen
 import com.rconegliam.bumpmap.settings.SettingsScreen
 
 private enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
     MAP(R.string.tab_map, Icons.Filled.Place),
     RECORD(R.string.tab_record, Icons.Filled.PlayArrow),
+    REPORT(R.string.tab_report, Icons.AutoMirrored.Filled.List),
     SETTINGS(R.string.tab_settings, Icons.Filled.Settings),
 }
 
@@ -35,6 +38,7 @@ private enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
 fun BumpMapRoot() {
     var tab by rememberSaveable { mutableStateOf(Tab.MAP) }
     var followMode by rememberSaveable { mutableStateOf(MapFollowMode.INITIAL) }
+    var reportCity by rememberSaveable { mutableStateOf<String?>(null) }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -53,6 +57,7 @@ fun BumpMapRoot() {
         when (tab) {
             Tab.MAP -> MapScreen(followMode, { followMode = it }, modifier)
             Tab.RECORD -> RecordScreen(modifier = modifier)
+            Tab.REPORT -> MunicipalReportScreen(reportCity, { reportCity = it }, modifier)
             Tab.SETTINGS -> SettingsScreen(modifier)
         }
     }
