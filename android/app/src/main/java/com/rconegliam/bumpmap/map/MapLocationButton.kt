@@ -65,6 +65,7 @@ internal fun MapLocationButton(
     val isRecording = recorderStatus.isRecording
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var permissionGranted by remember(context) { mutableStateOf(hasMapLocationPermission(context)) }
+    var hasPreciseHeading by remember(map) { mutableStateOf(false) }
     var initialZoomApplied by remember(map, recorderStatus.startedAtMs) { mutableStateOf(false) }
     val initialZoom = if (!initialZoomApplied && isRecording && mapSize.width > 0) {
         recorderStatus.latitude?.let { drivingZoom((mapSize.width / pixelRatio).toDouble(), it) }
@@ -89,9 +90,10 @@ internal fun MapLocationButton(
     LaunchedEffect(isRecording, permissionGranted, followMode) {
         if (isRecording && permissionGranted) onFollowModeChange(followMode.onRecordingStarted())
     }
-    DisposableEffect(map, style, mapSize, permissionGranted, followMode, initialZoom, orientation) {
+    val follow = permissionGranted && followMode.isFollowing
+    val cameraMode = orientation.cameraMode(follow, permissionGranted && hasPreciseHeading)
+    DisposableEffect(map, style, mapSize, permissionGranted, cameraMode, initialZoom, orientation) {
         if (map == null) return@DisposableEffect onDispose {}
-        val follow = permissionGranted && followMode.isFollowing
         val allowsRotation = orientation.allowsRotation
         map.uiSettings.isRotateGesturesEnabled = allowsRotation
         map.uiSettings.isCompassEnabled = allowsRotation
@@ -106,19 +108,19 @@ internal fun MapLocationButton(
             map.moveCamera(CameraUpdateFactory.zoomTo(initialZoom))
             initialZoomApplied = true
         }
-        updateLocationComponent(context, map, style, follow)
+        updateLocationComponent(context, map, style, follow, cameraMode) { hasPreciseHeading = it }
         map.uiSettings.isScrollGesturesEnabled = !follow
         map.uiSettings.focalPoint = focalPoint
-        if (!follow) return@DisposableEffect onDispose {}
+        if (cameraMode == CameraMode.NONE) return@DisposableEffect onDispose {}
 
         val component = map.locationComponent
         val restoreTracking = MapLibreMap.OnCameraIdleListener {
-            // MapLibre dismisses tracking before resetting north. Wait for that animation
-            // before recentering so the user can reset north without turning off follow.
+            // MapLibre dismisses tracking for compass resets and pan gestures.
+            // Restore the selected mode once the gesture or animation ends.
             if (component.isLocationComponentActivated && component.isLocationComponentEnabled &&
-                component.cameraMode != CameraMode.TRACKING && hasMapLocationPermission(context)
+                component.cameraMode != cameraMode && hasMapLocationPermission(context)
             ) {
-                component.cameraMode = CameraMode.TRACKING
+                component.cameraMode = cameraMode
                 map.uiSettings.focalPoint = focalPoint
             }
         }
@@ -155,9 +157,17 @@ private fun hasMapLocationPermission(context: Context): Boolean = locationPermis
 }
 
 @SuppressLint("MissingPermission")
-private fun updateLocationComponent(context: Context, map: MapLibreMap, style: Style, follow: Boolean) {
+private fun updateLocationComponent(
+    context: Context,
+    map: MapLibreMap,
+    style: Style,
+    follow: Boolean,
+    @CameraMode.Mode cameraMode: Int,
+    onPreciseHeading: (Boolean) -> Unit,
+) {
     val component = map.locationComponent
     if (!hasMapLocationPermission(context)) {
+        onPreciseHeading(false)
         if (component.isLocationComponentActivated) {
             component.cameraMode = CameraMode.NONE
             component.isLocationComponentEnabled = false
@@ -177,8 +187,10 @@ private fun updateLocationComponent(context: Context, map: MapLibreMap, style: S
         val engine = DrivingLocationEngine(LocationEngineDefault.getDefaultLocationEngine(context)) { hasHeading ->
             val precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
-            val mode = if (hasHeading && precise) RenderMode.GPS else RenderMode.NORMAL
+            val hasPreciseHeading = hasHeading && precise
+            val mode = if (hasPreciseHeading) RenderMode.GPS else RenderMode.NORMAL
             if (component.renderMode != mode) component.renderMode = mode
+            onPreciseHeading(hasPreciseHeading)
         }
         component.activateLocationComponent(
             LocationComponentActivationOptions.builder(context, style)
@@ -189,9 +201,8 @@ private fun updateLocationComponent(context: Context, map: MapLibreMap, style: S
         )
     }
     if (!component.isLocationComponentEnabled) component.isLocationComponentEnabled = true
-    val mode = if (follow) CameraMode.TRACKING else CameraMode.NONE
-    if (component.cameraMode != mode) {
+    if (component.cameraMode != cameraMode) {
         if (!follow) map.cancelTransitions()
-        component.cameraMode = mode
+        component.cameraMode = cameraMode
     }
 }

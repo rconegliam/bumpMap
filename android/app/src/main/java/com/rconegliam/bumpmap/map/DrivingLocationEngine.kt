@@ -44,7 +44,7 @@ internal class DrivingLocationEngine(
                 if (callbacks[callback] !== this) return
                 val fix = result.lastLocation ?: return callback.onSuccess(result)
                 if (fix.elapsedRealtimeNanos < startedAtNs) return
-                val gpsBearing = if (fix.hasBearing()) fix.bearing else null
+                val gpsBearing = fix.bearing.takeIf { fix.hasBearing() && it.isFinite() }
                 val bearing = heading.update(
                     GeoPoint(fix.latitude, fix.longitude),
                     fix.elapsedRealtimeNanos,
