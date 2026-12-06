@@ -58,6 +58,7 @@ fun main() {
                 bumpMapApi(
                     ObservationStore(pool), RecordingStore(pool, archiveLimit), token,
                     env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool), archive?.let { it::save },
+                    AdSense.fromEnvironment(env),
                 )
             }.start(wait = true)
         }
@@ -72,6 +73,7 @@ internal fun Application.bumpMapApi(
     routingProvider: OsrmRoutingProvider? = null,
     installations: InstallationStore? = null,
     objectArchive: ((RecordingPart, ByteArray) -> RecordingSaveResult)? = null,
+    adSense: AdSense? = null,
 ) {
     val tokenBytes = token.toByteArray()
     val mapReadDigest = mapReadToken?.takeUnless(String::isBlank)?.let(::mapTokenDigest)
@@ -124,7 +126,7 @@ internal fun Application.bumpMapApi(
     }
 
     routing {
-        websiteRoutes()
+        websiteRoutes(adSense)
         mapRoutes(store)
         mapStatisticsRoutes(store)
         routingRoutes(routingProvider)

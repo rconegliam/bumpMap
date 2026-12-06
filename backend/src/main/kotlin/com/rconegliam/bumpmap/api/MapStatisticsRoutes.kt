@@ -61,12 +61,27 @@ internal enum class MapStatisticsSort(val parameter: String, val order: String) 
     COVERAGE("coverage", "segment_count DESC"),
 }
 
+internal enum class MapStatisticsColumn(val parameter: String, val expression: String = parameter) {
+    RANK("rank", "ranking_position"),
+    PLACE("place", "place_name"),
+    SEGMENTS("segment_count"),
+    DISTANCE("observed_km"),
+    SPEED("average_speed_kmh"),
+    POTHOLES("potholes"),
+    BUMPS("speed_bumps"),
+    PENALTY("average_penalty_points"),
+}
+
+internal enum class MapStatisticsDirection { ASC, DESC }
+
 internal data class MapStatisticsQuery(
     val level: MapStatisticsLevel,
     val sort: MapStatisticsSort,
     val limit: Int,
     val offset: Int,
     val filters: Map<MapStatisticsLevel, String>,
+    val column: MapStatisticsColumn?,
+    val direction: MapStatisticsDirection?,
 ) {
     companion object {
         fun parse(parameters: Parameters): MapStatisticsQuery? {
@@ -74,6 +89,13 @@ internal data class MapStatisticsQuery(
             val sort = MapStatisticsSort.entries.find {
                 it.parameter == (parameters["sort"] ?: "best")
             } ?: return null
+            val column = parameters.getAll("sort_by")?.let { values ->
+                MapStatisticsColumn.entries.find { it.parameter == values.singleOrNull() } ?: return null
+            }
+            val direction = parameters.getAll("direction")?.let { values ->
+                MapStatisticsDirection.entries.find { it.name.lowercase() == values.singleOrNull() } ?: return null
+            }
+            if ((column == null) != (direction == null)) return null
             val limit = (parameters["limit"] ?: "50").toIntOrNull() ?: return null
             val offset = (parameters["offset"] ?: "0").toIntOrNull() ?: return null
             if (limit !in 1..100 || offset < 0) return null
@@ -85,7 +107,7 @@ internal data class MapStatisticsQuery(
                     put(area, id)
                 }
             }
-            return MapStatisticsQuery(level, sort, limit, offset, filters)
+            return MapStatisticsQuery(level, sort, limit, offset, filters, column, direction)
         }
     }
 }

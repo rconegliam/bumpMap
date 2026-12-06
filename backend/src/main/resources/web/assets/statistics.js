@@ -1,3 +1,5 @@
+import { sortableHeading } from "./table-sort.js";
+
 const pageSize = 20;
 const viewLevels = { cities: "city", states: "state", countries: "country" };
 const levels = ["street", "city", "state", "country"];
@@ -19,6 +21,7 @@ const messages = {
         loadingAreas: "Carregando filtros geográficos…",
         areaError: "Não foi possível carregar os filtros geográficos. Use Atualizar para tentar novamente.",
         best: "Melhores (menor penalidade média)", worst: "Piores (maior penalidade média)",
+        byColumn: "Por coluna",
         segment_count: "Trechos medidos", observed_km: "Distância medida (km)",
         average_speed_kmh: "Velocidade média (km/h)", potholes: "Buracos",
         speed_bumps: "Lombadas", average_penalty_points: "Penalidade média (pontos)",
@@ -40,6 +43,7 @@ const messages = {
         loadingAreas: "Loading geographic filters…",
         areaError: "Could not load geographic filters. Use Refresh to try again.",
         best: "Best (lowest average penalty)", worst: "Worst (highest average penalty)",
+        byColumn: "By column",
         segment_count: "Measured segments", observed_km: "Measured distance (km)",
         average_speed_kmh: "Average speed (km/h)", potholes: "Potholes",
         speed_bumps: "Speed bumps", average_penalty_points: "Average penalty (points)",
@@ -91,6 +95,11 @@ export function createStatistics(root) {
 
     const levelSelect = select("level", levels);
     const sortSelect = select("sort", ["best", "worst"]);
+    const columnOption = label(element("option"), "byColumn");
+    columnOption.value = "column";
+    columnOption.disabled = true;
+    columnOption.hidden = true;
+    sortSelect.append(columnOption);
     const areaSelects = Object.fromEntries(areaLevels.map(key => [key, select(key, [])]));
     areaStatus.setAttribute("role", "status");
     status.setAttribute("role", "status");
@@ -111,6 +120,8 @@ export function createStatistics(root) {
     let pending;
     let page;
     let state = "loading";
+    let preset = "best";
+    let columnSort;
     let areas;
     let areasPending = false;
     let areasFailed = false;
@@ -174,6 +185,10 @@ export function createStatistics(root) {
 
     function renderTable(number) {
         const ranking = view === "rankings";
+        const focus = results.contains(document.activeElement) ? document.activeElement.dataset.sortColumn : null;
+        const sort = columnSort ?? (ranking
+            ? { column: "average_penalty_points", direction: preset === "best" ? "asc" : "desc" }
+            : { column: "segment_count", direction: "desc" });
         const table = element("table");
         const caption = element("caption");
         caption.textContent = t(ranking ? "rankings" : "coverage");
@@ -182,8 +197,12 @@ export function createStatistics(root) {
         const headings = element("tr");
         for (const key of [...(ranking ? ["rank"] : []), "place", ...metrics]) {
             const th = element("th");
-            th.scope = "col";
-            th.textContent = t(key);
+            sortableHeading(th, key, t(key), sort.column, sort.direction, language, (column, direction) => {
+                columnSort = { column, direction };
+                if (ranking) sortSelect.value = "column";
+                offset = 0;
+                load(true);
+            });
             headings.append(th);
         }
         head.append(headings);
@@ -194,7 +213,7 @@ export function createStatistics(root) {
             const row = element("tr");
             if (ranking) {
                 const rank = element("td", "stats-number");
-                rank.textContent = number.format(offset + index + 1);
+                rank.textContent = number.format(item.ranking_position ?? offset + index + 1);
                 row.append(rank);
             }
             const name = element("th", "stats-place");
@@ -218,6 +237,7 @@ export function createStatistics(root) {
         }
         table.append(caption, head, body);
         results.replaceChildren(table);
+        if (focus) results.querySelector(`button[data-sort-column="${focus}"]`)?.focus({ preventScroll: true });
     }
 
     function render() {
@@ -243,7 +263,10 @@ export function createStatistics(root) {
             number.format(offset + 1), number.format(offset + count), number.format(page.total),
         ) : t(state);
         results.hidden = !count;
-        if (count) renderTable(number);
+        results.setAttribute("aria-busy", String(state === "loading"));
+        if (count) {
+            if (state !== "loading") renderTable(number);
+        }
         else results.replaceChildren();
     }
 
@@ -252,10 +275,10 @@ export function createStatistics(root) {
         pending = undefined;
     }
 
-    async function load() {
+    async function load(keepTable = false) {
         void loadAreas();
         cancelRequest();
-        page = undefined;
+        if (!keepTable) page = undefined;
         state = "loading";
         render();
 
@@ -263,10 +286,14 @@ export function createStatistics(root) {
         const isCurrent = () => pending === request && !request.signal.aborted;
         const params = new URLSearchParams({
             level: level(),
-            sort: view === "rankings" ? sortSelect.value : "coverage",
+            sort: view === "rankings" ? preset : "coverage",
             limit: pageSize,
             offset,
         });
+        if (columnSort) {
+            params.set("sort_by", columnSort.column);
+            params.set("direction", columnSort.direction);
+        }
         for (const key of visibleAreas()) {
             if (areaSelects[key].value) params.set(key, areaSelects[key].value);
         }
@@ -280,12 +307,14 @@ export function createStatistics(root) {
             });
             if (!isCurrent()) return;
             if (!response.ok) {
+                page = undefined;
                 state = "requestError";
             } else {
                 const data = await response.json().catch(() => null);
                 if (!isCurrent()) return;
                 if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0 ||
                     !data.items.every(item => typeof item?.name === "string")) {
+                    page = undefined;
                     state = "malformed";
                 } else {
                     page = data;
@@ -294,6 +323,7 @@ export function createStatistics(root) {
             }
         } catch (error) {
             if (!isCurrent() || error.name === "AbortError") return;
+            page = undefined;
             state = "requestError";
         } finally {
             if (isCurrent()) pending = undefined;
@@ -310,6 +340,10 @@ export function createStatistics(root) {
     for (const control of [levelSelect, sortSelect]) {
         control.addEventListener("change", () => {
             if (view !== "rankings") return;
+            if (control === sortSelect) {
+                preset = sortSelect.value;
+                columnSort = undefined;
+            }
             offset = 0;
             load();
         });
@@ -340,6 +374,8 @@ export function createStatistics(root) {
         }
         if (view === nextView) return;
         offset = 0;
+        columnSort = undefined;
+        sortSelect.value = preset;
         view = nextView;
         root.hidden = false;
         return load();

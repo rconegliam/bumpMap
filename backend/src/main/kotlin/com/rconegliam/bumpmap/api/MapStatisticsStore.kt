@@ -23,6 +23,7 @@ internal data class MapStatisticsItem(
     @SerialName("average_penalty_points") val averagePenaltyPoints: Double,
     val potholes: Long,
     @SerialName("speed_bumps") val speedBumps: Long,
+    @SerialName("ranking_position") val rankingPosition: Long? = null,
 )
 
 @Serializable
@@ -136,6 +137,7 @@ private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsIt
         averagePenaltyPoints = getDouble("average_penalty_points"),
         potholes = getLong("potholes"),
         speedBumps = getLong("speed_bumps"),
+        rankingPosition = getLong("ranking_position").takeUnless { wasNull() },
     )
 }
 
@@ -152,7 +154,14 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
     """.trimIndent() else ""
     val scopeJoin = if (scoped) "JOIN scoped_areas scope ON scope.id = area.id" else ""
     val bounds = if (scoped) "AND observation.geometry && (SELECT ST_Extent(geom)::geometry FROM scoped_areas)" else ""
-    val order = "${query.sort.order}, area_id COLLATE \"C\", street_name COLLATE \"C\""
+    val tieBreakers = "area_id COLLATE \"C\", street_name COLLATE \"C\""
+    val defaultOrder = "${query.sort.order}, $tieBreakers"
+    val order = query.column?.let { "${it.expression} ${query.direction} NULLS LAST, $tieBreakers" } ?: defaultOrder
+    val rank = if (query.column == null) "NULL::bigint" else "ROW_NUMBER() OVER (ORDER BY $defaultOrder)"
+    val names = if (query.column == MapStatisticsColumn.PLACE) "JOIN map_admin_areas named ON named.id = grouped.area_id" else ""
+    val place = if (query.column == MapStatisticsColumn.PLACE) {
+        ", COALESCE(street_name, named.name) COLLATE \"und-x-icu\" AS place_name"
+    } else ""
     return """
         WITH $scopedAreas matched AS (
             SELECT area.id AS area_id, $streetName AS street_name,
@@ -195,7 +204,11 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
         SELECT totals.total, page.*, area.name AS area_name, parent.name AS parent_name,
                grandparent.name AS grandparent_name
         FROM (SELECT COUNT(*) AS total FROM grouped) totals
-        LEFT JOIN (SELECT * FROM grouped ORDER BY $order LIMIT ? OFFSET ?) page ON true
+        LEFT JOIN (
+            SELECT grouped.*, $rank AS ranking_position $place
+            FROM grouped $names
+            ORDER BY $order LIMIT ? OFFSET ?
+        ) page ON true
         LEFT JOIN map_admin_areas area ON area.id = page.area_id
         LEFT JOIN map_admin_areas parent ON parent.id = area.parent_id
         LEFT JOIN map_admin_areas grandparent ON grandparent.id = parent.parent_id

@@ -1,5 +1,6 @@
 import { messages } from "./messages.js";
 import { addObservationLayers, colors, source, styleUrl } from "./observation-layers.js";
+import { sortableHeading } from "./table-sort.js";
 
 const municipal = {
     "pt-BR": {
@@ -49,6 +50,7 @@ let popup;
 let mapReady = false;
 let mapStarted = false;
 const generatedAt = new Date();
+const tableSorts = new Map();
 
 const t = key => municipal[language][key] ?? messages[language][key];
 const number = value => new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(value);
@@ -95,6 +97,7 @@ function coordinateLink(row) {
 }
 
 function renderTable(root, rows, columns) {
+    const focus = root.contains(document.activeElement) ? document.activeElement.dataset.sortColumn : null;
     root.replaceChildren();
     if (!rows.length) {
         root.append(element("p", t("empty")));
@@ -102,17 +105,34 @@ function renderTable(root, rows, columns) {
     }
     const table = element("table");
     const head = table.createTHead().insertRow();
+    const { column, direction } = tableSorts.get(root) ?? { column: "penalty", direction: "desc" };
+    const ordered = rows.map((row, index) => ({ row, rank: index + 1 }));
+    if (tableSorts.has(root)) {
+        const compareText = new Intl.Collator(language, { numeric: true }).compare;
+        const value = columns.find(([key]) => key === column)[2];
+        ordered.sort((a, b) => {
+            const left = value(a.row, a.rank);
+            const right = value(b.row, b.rank);
+            const comparison = column === "location" ? left[0] - right[0] || left[1] - right[1]
+                : typeof left === "number" ? left - right : compareText(left, right);
+            return (direction === "asc" ? comparison : -comparison) || a.rank - b.rank;
+        });
+    }
     for (const [key] of columns) {
-        const cell = element("th", key === "#" ? "#" : t(key));
-        cell.scope = "col";
+        const cell = element("th");
+        sortableHeading(cell, key, key === "#" ? "#" : t(key), column, direction, language, (column, direction) => {
+            tableSorts.set(root, { column, direction });
+            renderTable(root, rows, columns);
+        });
         head.append(cell);
     }
     const body = table.createTBody();
-    rows.forEach((row, index) => {
+    for (const { row, rank } of ordered) {
         const tr = body.insertRow();
-        for (const [, value] of columns) tr.insertCell().append(value(row, index));
-    });
+        for (const [, display] of columns) tr.insertCell().append(display(row, rank));
+    }
     root.append(table);
+    if (focus) head.querySelector(`button[data-sort-column="${focus}"]`)?.focus({ preventScroll: true });
 }
 
 function drawOverview() {
@@ -176,12 +196,14 @@ function render() {
         item.append(swatch, `${t(key)}: ${number(summary.quality[key])} (${percentage})`);
         return item;
     }));
-    const rank = ["#", (_, index) => String(index + 1)];
-    const street = ["street", row => row.name];
-    const field = key => [key, row => number(row[key])];
+    const rank = ["#", (_, rank) => String(rank), (_, rank) => rank];
+    const name = row => row.name;
+    const street = ["street", name, name];
+    const quality = row => t(row.quality);
+    const field = key => [key, row => number(row[key]), row => row[key]];
     renderTable(byId("municipal-segments"), data.segments, [
-        rank, street, field("penalty"), ["quality", row => t(row.quality)], field("potholes"),
-        field("speed_bumps"), field("passages"), ["location", coordinateLink],
+        rank, street, field("penalty"), ["quality", quality, quality], field("potholes"),
+        field("speed_bumps"), field("passages"), ["location", coordinateLink, row => [row.latitude, row.longitude]],
     ]);
     renderTable(byId("municipal-streets"), data.streets, [
         rank, street, field("penalty"), field("segments"), field("potholes"), field("speed_bumps"),

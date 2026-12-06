@@ -6,6 +6,8 @@ recordings in a private S3-compatible bucket. The website and current Android cl
 | Method | Path | Result |
 | --- | --- | --- |
 | GET | `/`, `/assets/…` | Serves the public website shell and assets bundled under `src/main/resources/web` |
+| GET | `/privacidade` | Serves the website privacy policy in Portuguese and English |
+| GET | `/ads.txt` | Serves the AdSense seller declaration when configured, or 404 |
 | GET | `/health` | 200 when the API can reach PostgreSQL, otherwise 503 |
 | POST | `/v1/installations` | Registers an Android installation and returns 204 |
 | POST | `/v1/observations` | Accepts a GeoJSON FeatureCollection with 1 to 100 observations and returns the accepted count |
@@ -73,6 +75,12 @@ map penalty, which combines pavement, measured speed, potholes and speed
 bumps. The response has `items` and `total`. Each item includes the segment
 count, measured kilometres, mean speed and penalty, and obstacle totals.
 Use `limit` from 1 to 100 (default 50) and a zero-based `offset` (default 0).
+To order the full result before pagination, send `sort_by` and `direction`
+together, e.g. `sort=best&sort_by=place&direction=asc`. Allowed columns are
+`rank`, `place`, `segment_count`, `observed_km`, `average_speed_kmh`,
+`average_penalty_points`, `potholes`, and `speed_bumps`. Direction is
+`asc` or `desc`. With column sorting, each item includes `ranking_position`
+relative to the original `sort` preset, within the filtered result.
 
 Use optional filters with administrative area IDs:
 
@@ -186,6 +194,23 @@ totals come from detections located within the city. A marker is shown when its
 rounded road position is within 5 m of the city's portion of the road. Detections
 farther away from that portion still count in the report. The latest receipt
 date is known only for observations first received after migration V12.
+
+## Website advertising
+
+AdSense is off by default: no Google ad script or placements are served,
+and `/ads.txt` returns 404. After Google approves the site, set
+`BUMPMAP_ADSENSE_CLIENT` to its publisher ID (`ca-pub-` plus 16 digits) and
+`BUMPMAP_ADSENSE_SLOT` to the 10-digit ID of a manual responsive display
+unit. The public map and statistics share one banner below the content.
+Setting the client without a slot renders a placeholder with no manual ad
+request, useful for local preview. Keep Auto ads disabled in AdSense so the
+site does not get additional automatic placements. Neither the municipal
+dashboard nor its printable report loads AdSense. No Android SDK is included.
+
+Before setting the production IDs, review LGPD and Google's consent rules.
+Configure consent messaging in AdSense (or use another Google-certified
+CMP as required for the regions served). Verify the public `/ads.txt` seller
+record in AdSense. Do not pass BumpMap coordinates or routes as ad parameters.
 
 ## Local verification
 
