@@ -7,8 +7,9 @@ const municipal = {
         city: "Município", openReport: "Relatório para PDF", backDashboard: "Voltar ao painel",
         printReport: "Imprimir / salvar PDF", summary: "Resumo", overview: "Mapa dos trechos medidos",
         topSegments: "Top 50 piores trechos", worstStreets: "Ruas com maior penalidade média",
-        method: "Apenas vias observadas. A quilometragem inclui medições repetidas. A distribuição de qualidade conta trechos do OpenStreetMap com medições. Pontuação maior indica prioridade para vistoria, não laudo técnico.",
+        method: "Apenas vias observadas. Lombadas por km é o total de lombadas dividido pela quilometragem medida, que inclui medições repetidas. A distribuição de qualidade conta trechos do OpenStreetMap com medições. Pontuação maior indica prioridade para vistoria, não laudo técnico.",
         km: "Km medidos", passages: "Viagens registradas", potholes: "Buracos", speed_bumps: "Lombadas",
+        speed_bumps_per_km: "Lombadas por km",
         lastUpdate: "Último recebimento conhecido", unavailable: "Sem data registrada",
         generated: "Emitido em", period: "Período: todo o histórico disponível",
         street: "Rua", penalty: "Penalidade", quality: "Qualidade", location: "Coordenadas", segments: "Trechos",
@@ -20,8 +21,9 @@ const municipal = {
         city: "Municipality", openReport: "Report for PDF", backDashboard: "Back to dashboard",
         printReport: "Print / save PDF", summary: "Summary", overview: "Map of measured segments",
         topSegments: "50 worst road segments", worstStreets: "Streets with highest average penalty",
-        method: "Observed roads only. Measured distance includes repeat observations. The quality breakdown counts OpenStreetMap segments with measurements. Higher scores suggest inspection priorities and are not an engineering assessment.",
+        method: "Observed roads only. Speed bumps per km is the total number of speed bumps divided by measured distance, which includes repeat observations. The quality breakdown counts OpenStreetMap segments with measurements. Higher scores suggest inspection priorities and are not an engineering assessment.",
         km: "Measured km", passages: "Recorded trips", potholes: "Potholes", speed_bumps: "Speed bumps",
+        speed_bumps_per_km: "Speed bumps per km",
         lastUpdate: "Latest known receipt", unavailable: "No date recorded",
         generated: "Issued", period: "Period: all available history",
         street: "Street", penalty: "Penalty", quality: "Quality", location: "Coordinates", segments: "Segments",
@@ -142,10 +144,17 @@ function render() {
     translate();
     if (!data) return;
     const { summary } = data;
+    const metrics = {
+        km: number(summary.km),
+        passages: number(summary.passages),
+        potholes: number(summary.potholes),
+        speed_bumps: number(summary.speed_bumps),
+        speed_bumps_per_km: summary.km > 0 ? number(summary.speed_bumps / summary.km) : "—",
+    };
     const kpis = byId("municipal-kpis");
-    kpis.replaceChildren(...["km", "passages", "potholes", "speed_bumps"].map(key => {
+    kpis.replaceChildren(...Object.entries(metrics).map(([key, value]) => {
         const tile = element("div");
-        tile.append(element("dt", t(key)), element("dd", number(summary[key])));
+        tile.append(element("dt", t(key)), element("dd", value));
         return tile;
     }));
     byId("municipal-updated").textContent = `${t("lastUpdate")}: ${summary.last_update ? date(summary.last_update) : t("unavailable")}`;

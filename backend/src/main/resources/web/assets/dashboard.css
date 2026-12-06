@@ -10,7 +10,7 @@
 .dashboard-section h2 { font-size: 1.25rem; margin-bottom: .8rem; }
 #municipal-status:empty { display: none; }
 #municipal-status, #report-meta { margin-block: .8rem; }
-.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; margin: 0 0 .7rem; }
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .65rem; margin: 0 0 .7rem; }
 .kpis div { background: var(--wash); border: 1px solid var(--edge); border-radius: .55rem; padding: .7rem; }
 .kpis dt, #municipal-updated, .municipal-method { color: var(--subtle); font-size: .875rem; }
 .kpis dd { margin: 0; font-size: clamp(1.3rem, 3vw, 2rem); font-weight: 750; font-variant-numeric: tabular-nums; }
