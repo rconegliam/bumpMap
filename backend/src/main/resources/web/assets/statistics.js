@@ -1,6 +1,8 @@
 const pageSize = 20;
 const viewLevels = { cities: "city", states: "state", countries: "country" };
 const levels = ["street", "city", "state", "country"];
+const areaLevels = ["country", "state", "city"];
+const allAreas = { country: "allCountries", state: "allStates", city: "allCities" };
 const metrics = [
     "segment_count", "observed_km", "average_speed_kmh", "potholes", "speed_bumps", "average_penalty_points",
 ];
@@ -13,6 +15,9 @@ const messages = {
         coverageNote: "A distância soma as passagens medidas, inclusive as repetidas no mesmo trecho.",
         place: "Local", rank: "Posição", level: "Agrupar por", sort: "Ordenar por",
         street: "Rua", city: "Cidade", state: "Estado", country: "País",
+        allCountries: "Todos os países", allStates: "Todos os estados", allCities: "Todas as cidades",
+        loadingAreas: "Carregando filtros geográficos…",
+        areaError: "Não foi possível carregar os filtros geográficos. Use Atualizar para tentar novamente.",
         best: "Melhores (menor penalidade média)", worst: "Piores (maior penalidade média)",
         segment_count: "Trechos medidos", observed_km: "Distância medida (km)",
         average_speed_kmh: "Velocidade média (km/h)", potholes: "Buracos",
@@ -31,6 +36,9 @@ const messages = {
         coverageNote: "Distance adds up all measured passages, including repeat trips over the same segment.",
         place: "Place", rank: "Rank", level: "Group by", sort: "Sort by",
         street: "Street", city: "City", state: "State", country: "Country",
+        allCountries: "All countries", allStates: "All states", allCities: "All cities",
+        loadingAreas: "Loading geographic filters…",
+        areaError: "Could not load geographic filters. Use Refresh to try again.",
         best: "Best (lowest average penalty)", worst: "Worst (highest average penalty)",
         segment_count: "Measured segments", observed_km: "Measured distance (km)",
         average_speed_kmh: "Average speed (km/h)", potholes: "Potholes",
@@ -54,6 +62,7 @@ export function createStatistics(root) {
     const title = element("h2");
     const note = element("p", "stats-note");
     const controls = element("div", "stats-controls");
+    const areaStatus = element("p", "stats-status");
     const toolbar = element("div", "stats-toolbar");
     const status = element("p", "stats-status");
     const pages = element("nav", "stats-pages");
@@ -82,6 +91,8 @@ export function createStatistics(root) {
 
     const levelSelect = select("level", levels);
     const sortSelect = select("sort", ["best", "worst"]);
+    const areaSelects = Object.fromEntries(areaLevels.map(key => [key, select(key, [])]));
+    areaStatus.setAttribute("role", "status");
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     status.setAttribute("aria-atomic", "true");
@@ -91,7 +102,7 @@ export function createStatistics(root) {
     pages.append(label(previous, "previous"), label(next, "next"));
     toolbar.append(status, pages);
     root.classList.add("stats-panel");
-    root.replaceChildren(title, label(note, "coverageNote"), controls, toolbar, results);
+    root.replaceChildren(title, label(note, "coverageNote"), controls, areaStatus, toolbar, results);
     root.hidden = true;
 
     let language = "pt-BR";
@@ -100,8 +111,66 @@ export function createStatistics(root) {
     let pending;
     let page;
     let state = "loading";
+    let areas;
+    let areasPending = false;
+    let areasFailed = false;
     const t = key => messages[language][key];
     const level = () => view === "rankings" ? levelSelect.value : viewLevels[view];
+    const visibleAreas = () => view ? areaLevels.filter(key => levels.indexOf(key) > levels.indexOf(level())) : [];
+
+    function renderAreaOptions() {
+        const names = new Intl.Collator(language);
+        for (const key of areaLevels) {
+            const input = areaSelects[key];
+            const previous = input.value;
+            const country = areaSelects.country.value;
+            const region = areaSelects.state.value;
+            const options = [...(areas?.values() ?? [])].filter(area => {
+                if (area.level !== key) return false;
+                if (key === "state") return !country || area.parent_id === country;
+                if (key === "city") return region ? area.parent_id === region :
+                    !country || areas.get(area.parent_id)?.parent_id === country;
+                return true;
+            }).sort((a, b) => names.compare(a.name, b.name) || a.id.localeCompare(b.id));
+            function option(text, value) {
+                const node = element("option");
+                node.value = value;
+                node.textContent = text;
+                return node;
+            }
+            input.replaceChildren(option(t(allAreas[key]), ""), ...options.map(area => option(area.name, area.id)));
+            if (options.some(area => area.id === previous)) input.value = previous;
+            input.disabled = !areas;
+        }
+    }
+
+    async function loadAreas() {
+        if (areas || areasPending || !visibleAreas().length) return;
+        areasPending = true;
+        areasFailed = false;
+        render();
+        try {
+            const response = await fetch("/v1/public/map/statistics/areas", {
+                headers: { Accept: "application/json" },
+                cache: "no-store",
+                credentials: "omit",
+                redirect: "error",
+            });
+            if (!response.ok) throw new Error("area request failed");
+            const data = await response.json();
+            if (!Array.isArray(data) || !data.every(area => typeof area?.id === "string" &&
+                typeof area.name === "string" && areaLevels.includes(area.level))) {
+                throw new Error("invalid areas");
+            }
+            areas = new Map(data.map(area => [area.id, area]));
+            renderAreaOptions();
+        } catch {
+            areasFailed = true;
+        } finally {
+            areasPending = false;
+            render();
+        }
+    }
 
     function renderTable(number) {
         const ranking = view === "rankings";
@@ -157,7 +226,14 @@ export function createStatistics(root) {
         const hasPrevious = offset > 0;
         const hasNext = count > 0 && offset + pageSize < page.total;
         title.textContent = view ? t(view) : "";
-        controls.hidden = view !== "rankings";
+        const geography = visibleAreas();
+        const ranking = view === "rankings";
+        controls.hidden = !ranking && !geography.length;
+        levelSelect.parentElement.hidden = sortSelect.parentElement.hidden = !ranking;
+        for (const key of areaLevels) areaSelects[key].parentElement.hidden = !geography.includes(key);
+        areaStatus.hidden = !geography.length || (!areasPending && !areasFailed);
+        areaStatus.dataset.error = String(areasFailed);
+        areaStatus.textContent = areasFailed ? t("areaError") : t("loadingAreas");
         pages.setAttribute("aria-label", t("pagination"));
         if (state !== "loading") pages.hidden = !hasPrevious && !hasNext;
         previous.setAttribute("aria-disabled", String(!hasPrevious || state === "loading"));
@@ -177,6 +253,7 @@ export function createStatistics(root) {
     }
 
     async function load() {
+        void loadAreas();
         cancelRequest();
         page = undefined;
         state = "loading";
@@ -190,6 +267,9 @@ export function createStatistics(root) {
             limit: pageSize,
             offset,
         });
+        for (const key of visibleAreas()) {
+            if (areaSelects[key].value) params.set(key, areaSelects[key].value);
+        }
         try {
             const response = await fetch(`/v1/public/map/statistics?${params}`, {
                 headers: { Accept: "application/json" },
@@ -234,6 +314,14 @@ export function createStatistics(root) {
             load();
         });
     }
+    for (const [index, key] of areaLevels.entries()) {
+        areaSelects[key].addEventListener("change", () => {
+            for (const child of areaLevels.slice(index + 1)) areaSelects[child].value = "";
+            renderAreaOptions();
+            offset = 0;
+            load();
+        });
+    }
     previous.addEventListener("click", () => changePage(previous, -1));
     next.addEventListener("click", () => changePage(next, 1));
 
@@ -241,6 +329,7 @@ export function createStatistics(root) {
         language = value === "en" ? "en" : "pt-BR";
         root.lang = language;
         for (const [node, key] of labels) node.textContent = t(key);
+        renderAreaOptions();
         render();
     }
 

@@ -7,7 +7,9 @@ import kotlinx.serialization.json.Json
 internal class ObservationStore(private val database: DataSource) {
     fun ready(): Boolean = database.connection.use { it.isValid(2) }
 
-    fun mapStatistics(query: MapStatisticsQuery): MapStatisticsPage = database.readMapStatistics(query)
+    fun mapStatistics(query: MapStatisticsQuery): MapStatisticsPage? = database.readMapStatistics(query)
+
+    fun statisticsAreas(): List<MapStatisticsArea> = database.readStatisticsAreas()
 
     fun publicMap(box: BoundingBox, after: UUID?): MapObservationPage = database.readPublicMap(box, after)
 
