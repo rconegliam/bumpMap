@@ -8,6 +8,7 @@ Crowdsourced map of road quality for Brazil. While you drive, the Android app me
 - Beta cities: Barueri and São Paulo
 
 See [docs/PLAN.md](docs/PLAN.md) for the full plan.
+See [docs/monetizacao.md](docs/monetizacao.md) for future monetization options (in Brazilian Portuguese).
 
 ## Android app
 
@@ -27,7 +28,7 @@ Current features:
 
 ## Web map and Railway pilot
 
-The [BumpMap website](https://bumpapp.coneglis.com) and the Android map load shared road measurements automatically from the same Railway PostgreSQL database. Android registers each installation in the background and uploads queued measurements when a permitted connection is available.
+The [BumpMap website](https://bumpmap.coneglis.com) and the Android map load shared road measurements automatically from the same Railway PostgreSQL database. Android registers each installation in the background and uploads queued measurements when a permitted connection is available.
 
 The website provides map filters, car routes in the pilot area, city/state/country statistics, and rankings by street, city, state and country.
 
