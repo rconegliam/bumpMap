@@ -1,35 +1,46 @@
 package com.rconegliam.bumpmap.recorder
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
-import com.rconegliam.bumpmap.R
+import com.rconegliam.bumpmap.detection.DetectionStore
+import com.rconegliam.bumpmap.detection.isRecordingSummary
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.UUID
 
+/** Finished groups waiting for the server, one group per summary block or legacy trip. */
+data class PendingUploads(val groups: Int = 0, val bytes: Long = 0)
+
+/** App-private queue of summary blocks and legacy recordings. */
 object RecordingStore {
     private const val DIR = "recordings"
+    private val activeNames = mutableSetOf<String>()
 
-    fun fileName(now: Date): String =
-        "bumpmap_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(now) + ".csv"
+    @Synchronized
+    internal fun newSummary(context: Context, tripId: UUID, block: Int): File =
+        DetectionStore.newSummary(context, tripId, block).also { activeNames += it.name }
 
-    fun newFile(context: Context, now: Date = Date()): File = File(dir(context), fileName(now))
-
-    fun list(context: Context): List<File> =
-        dir(context).listFiles { file -> file.extension == "csv" }
-            ?.sortedByDescending { it.lastModified() }
-            .orEmpty()
-
-    fun shareIntent(context: Context, file: File): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val send = Intent(Intent.ACTION_SEND)
-            .setType("text/csv")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return Intent.createChooser(send, context.getString(R.string.recording_share_chooser))
+    @Synchronized
+    fun finish(file: File) {
+        activeNames.remove(file.name)
     }
+
+    /** Finished files only. A mid-recording process exit also leaves a recoverable summary. */
+    @Synchronized
+    internal fun finishedFiles(context: Context): List<File> =
+        (list(context) + DetectionStore.list(context))
+            .filter { it.name !in activeNames }
+            .sortedBy { it.name }
+
+    fun pending(context: Context): PendingUploads {
+        val files = finishedFiles(context)
+        return PendingUploads(files.map { it.nameWithoutExtension }.distinct().size, files.sumOf { it.length() })
+    }
+
+    internal fun uploadFiles(context: Context, summaries: Boolean): List<File> =
+        finishedFiles(context).filter { it.isRecordingSummary() == summaries }
+            .let { if (summaries) it.sortedBy(File::lastModified) else it }
+
+    private fun list(context: Context): List<File> =
+        dir(context).listFiles { file -> file.extension == "csv" }?.toList().orEmpty()
 
     private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 }

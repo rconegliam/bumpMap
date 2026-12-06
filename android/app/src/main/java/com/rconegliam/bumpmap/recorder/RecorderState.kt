@@ -8,21 +8,17 @@ import kotlinx.coroutines.flow.update
 
 data class RecorderStatus(
     val isRecording: Boolean = false,
-    val fileName: String? = null,
     val startedAtMs: Long = 0,
     val sensorSamples: Long = 0,
-    val locationFixes: Long = 0,
     val speedKmh: Float? = null,
     val accuracyM: Float? = null,
+    val latitude: Double? = null,
     val shakeRms: Double = 0.0,
-    val marks: Int = 0,
     val potholes: Int = 0,
     val speedBumps: Int = 0,
     /** Score (0-100) and quality of the last rated stretch of road. */
     val roadScore: Int? = null,
     val roadQuality: RoadQuality? = null,
-    /** Incremented every time a recording file is closed. */
-    val finishedCount: Int = 0,
 )
 
 object RecorderState {

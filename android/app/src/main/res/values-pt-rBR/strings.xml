@@ -6,7 +6,27 @@
     <string name="tab_record">Gravar</string>
     <string name="tab_settings">Configurações</string>
 
-    <string name="map_no_data">Grave um trajeto para ver a qualidade das ruas aqui. O mapa compartilhado com os trajetos de todos vem em seguida.</string>
+    <string name="map_no_data">Ainda não há trechos medidos nesta área.</string>
+    <string name="map_unavailable">Não foi possível acessar o servidor do BumpMap. Mova o mapa para tentar de novo.</string>
+    <string name="map_filter_all">Todos</string>
+    <string name="map_filter_potholes">Buracos</string>
+    <string name="map_filter_bumps">Lombadas</string>
+    <string name="map_show_speed">Velocidade média</string>
+    <string name="map_current_trip">Viagem atual · linha tracejada</string>
+    <string name="map_live_segment">Trecho da viagem atual</string>
+    <string name="map_shared_segment">Trecho do mapa compartilhado</string>
+    <string name="map_my_location">Minha localização</string>
+    <string name="map_follow_on">Seguindo sua localização</string>
+    <string name="map_follow_off">Sem seguir sua localização</string>
+    <string name="map_orientation">Orientação do mapa</string>
+    <string name="map_orientation_free">Rotação livre</string>
+    <string name="map_orientation_north">Norte para cima</string>
+    <string name="map_orientation_car">Carro para cima</string>
+    <string name="map_location_permission_denied">Permita o acesso à localização para ver sua posição no mapa.</string>
+    <string name="map_zoom_for_more">Aproxime o mapa para ver mais vias compartilhadas.</string>
+    <string name="map_mean_speed_value">Velocidade média de %1$.1f km/h</string>
+    <string name="map_obstacle_counts">Buracos %1$d · Lombadas %2$d</string>
+    <string name="map_penalty_points">Pontos de penalidade %1$d</string>
 
     <string name="record_title">Gravador de trajeto</string>
     <string name="record_description">Dirija com o celular preso num suporte. O BumpMap mede o balanço do carro, dá uma nota para cada trecho da rua e detecta buracos e lombadas automaticamente.</string>
@@ -20,31 +40,31 @@
     <string name="record_gps_accuracy">Precisão do GPS: %1$s m</string>
     <string name="record_shake">Trepidação vertical: %1$s m/s²</string>
     <string name="record_samples">Amostras de sensores: %1$d</string>
-    <plurals name="record_marks">
-        <item quantity="one">%d marcação</item>
-        <item quantity="many">%d marcações</item>
-        <item quantity="other">%d marcações</item>
-    </plurals>
-
     <string name="record_quality">Qualidade da rua: %1$s (%2$d/100)</string>
     <string name="record_quality_waiting">Qualidade da rua: dirija acima de 12 km/h…</string>
     <string name="record_potholes">Buracos detectados: %1$d</string>
     <string name="record_bumps">Lombadas detectadas: %1$d</string>
+    <string name="event_pothole">Buraco</string>
+    <string name="event_bump">Lombada</string>
     <string name="quality_good">Boa</string>
     <string name="quality_fair">Regular</string>
     <string name="quality_poor">Ruim</string>
     <string name="quality_bad">Péssima</string>
 
-    <string name="mark_section">Opcional: marque o que você passou (ajuda a calibrar a detecção)</string>
-    <string name="mark_bump">Lombada</string>
-    <string name="mark_pothole">Buraco</string>
-    <string name="mark_rough">Pavimento ruim</string>
-
-    <string name="recordings_title">Gravações</string>
-    <string name="recordings_empty">Nenhuma gravação ainda.</string>
-    <string name="recording_share">Compartilhar</string>
-    <string name="recording_delete">Excluir</string>
-    <string name="recording_share_chooser">Compartilhar gravação</string>
+    <string name="uploads_title">Envio ao servidor</string>
+    <plurals name="uploads_pending">
+        <item quantity="one">%1$d envio pendente (%2$s)</item>
+        <item quantity="many">%1$d envios pendentes (%2$s)</item>
+        <item quantity="other">%1$d envios pendentes (%2$s)</item>
+    </plurals>
+    <string name="uploads_done">Nenhum envio pendente.</string>
+    <string name="uploads_note">O app prepara um envio a cada cinco minutos e ao encerrar a gravação. O celular remove cada bloco depois que o servidor confirma o recebimento.</string>
+    <string name="uploads_retry">Tentar agora</string>
+    <plurals name="map_pending_upload_blocks">
+        <item quantity="one">%1$d bloco pendente de envio</item>
+        <item quantity="many">%1$d blocos pendentes de envio</item>
+        <item quantity="other">%1$d blocos pendentes de envio</item>
+    </plurals>
 
     <string name="permission_denied">A permissão de localização é necessária para gravar trajetos.</string>
 
@@ -58,4 +78,44 @@
     <string name="settings_about">Sobre</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_map_data">Dados do mapa © colaboradores do OpenStreetMap. Mapa base por OpenFreeMap.</string>
+    <string name="sync_title">Sincronização com o servidor</string>
+    <string name="sync_description">Durante a viagem, o BumpMap envia automaticamente trechos medidos, velocidades médias e buracos e lombadas detectados.</string>
+    <string name="sync_mobile_data">Enviar pelos dados móveis</string>
+    <string name="sync_mobile_data_description">Com esta opção desativada, o envio aguarda Wi-Fi ou outra rede sem cobrança por dados.</string>
+    <string name="sync_waiting_wifi">Aguardando Wi-Fi para enviar.</string>
+    <string name="sync_waiting_network">Aguardando conexão para enviar.</string>
+    <string name="sync_running">Enviando ao servidor…</string>
+    <string name="sync_unauthorized">O servidor não pôde autorizar esta instalação do app. Os dados pendentes continuam neste celular.</string>
+    <string name="sync_archive_full">O arquivo do servidor está cheio. Suas viagens continuam neste celular até haver espaço.</string>
+    <string name="sync_rejected">O servidor recusou alguns envios. Os dados continuam neste celular para a próxima tentativa.</string>
+    <string name="sync_retrying">Envio interrompido. Ele será retomado automaticamente.</string>
+
++    <string name="tab_report">Relatório</string>
+    <string name="map_show_legend">Mostrar legenda</string>
+    <string name="map_hide_legend">Ocultar legenda</string>
+    <string name="report_title">Relatório municipal</string>
+    <string name="report_municipality">Município · %1$s</string>
+    <string name="report_summary">Resumo</string>
+    <string name="report_period">Período · Todo o histórico disponível</string>
+    <string name="report_updated">Última medição recebida · %1$s</string>
+    <string name="report_no_date">Sem data registrada</string>
+    <string name="report_km">Km medidos</string>
+    <string name="report_trips">Viagens registradas</string>
+    <string name="report_bumps_per_km">Lombadas por km</string>
+    <string name="report_quality">Distribuição da qualidade das vias</string>
+    <string name="report_quality_share">%1$s (%2$s)</string>
+    <string name="report_method">A quilometragem inclui medições repetidas. A distribuição de qualidade conta os trechos medidos do OpenStreetMap. Pontuações de penalidade mais altas indicam maior prioridade para vistoria.</string>
+    <string name="report_segments">Trechos</string>
+    <string name="report_streets">Ruas</string>
+    <string name="report_top_segments">50 piores trechos</string>
+    <string name="report_top_streets">Ruas com maior penalidade média</string>
+    <string name="report_segment_count">Trechos · %1$s</string>
+    <string name="report_segment_passages">Passagens · %1$s</string>
+    <string name="report_segment_location">Ver no OpenStreetMap</string>
+    <string name="report_rank">%1$d. %2$s</string>
+    <string name="report_penalty">Penalidade · %1$s</string>
+    <string name="report_empty">Ainda não há medições para classificar.</string>
+    <string name="report_loading">Carregando medições…</string>
+    <string name="report_failure">Não foi possível carregar as medições.</string>
+    <string name="report_retry">Tentar novamente</string>
 </resources>
