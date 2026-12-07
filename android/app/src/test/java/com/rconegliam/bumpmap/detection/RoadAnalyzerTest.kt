@@ -1,5 +1,6 @@
 package com.rconegliam.bumpmap.detection
 
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,11 +45,77 @@ class RoadAnalyzerTest {
     private fun noise(amplitude: Double) = { t: Double -> amplitude * sin(2 * PI * 13 * t) }
 
     @Test
+    fun flushesMeasuredTailAndContinuesFromTheLastPoint() {
+        drive(36.0, 3.0) { 0.4 }
+        assertTrue(segments.isEmpty())
+        analyzer.flushSegment()
+        assertEquals(20.0, segments.single().lengthM, 0.001)
+        val boundary = segments.single().points.last()
+
+        drive(36.0, 1.0) { 0.4 }
+        analyzer.flushSegment()
+        analyzer.flushSegment()
+        assertEquals(2, segments.size)
+        val finalSegment = segments.last()
+        assertEquals(boundary, finalSegment.points.first())
+        assertEquals(10.0, finalSegment.speedMps, 0.001)
+        assertEquals(10.0, finalSegment.lengthM, 0.001)
+    }
+
+    @Test
+    fun checkpointClassifiesAnImpactBeforeSealingItsSegmentWhenSamplesPause() {
+        val block = mutableListOf<String>()
+        val observations = SummaryObservations { block.add(it) }
+        val analyzer = RoadAnalyzer(onSegment = observations::addSegment, onEvent = observations::addEvent)
+        val endNs = driveThroughInitialImpact(analyzer)
+        observations.advance(analyzer.eventsResolvedThroughNs, analyzer.nextSegmentStartNs)
+        assertEquals(1, block.size)
+
+        analyzer.finishEventsThrough(checkNotNull(observations.pendingSegmentEndNs), endNs + 1_000_000_000L)
+        observations.finishPendingSegments()
+        val features = mapFeatures(block.asSequence(), UUID.randomUUID())
+        assertEquals(2, features.size)
+        assertEquals(1, features.single { it.hasProperty(POTHOLE_COUNT) }.getNumberProperty(POTHOLE_COUNT).toInt())
+
+        block.clear()
+        analyzer.onVertical(endNs + 1_000_000_000L, 0.0)
+        assertTrue(block.isEmpty())
+    }
+
+    @Test
+    fun closingDuringAnImpactDoesNotTurnAnInitialSpikeIntoAPothole() {
+        val endNs = driveThroughInitialImpact(analyzer)
+        analyzer.finishEventsThrough(endNs, endNs + 50_000_000L)
+        assertEquals(1, segments.size)
+        assertTrue(events.isEmpty())
+    }
+
+    private fun driveThroughInitialImpact(analyzer: RoadAnalyzer): Long {
+        val startNs = 1_000_000_000L
+        val endNs = startNs + 1_000_000_000L
+        analyzer.onLocation(startNs, start.lat, start.lon, 10.0, 0.0, 5.0)
+        repeat(99) { i -> analyzer.onVertical(startNs + (i + 1) * 10_000_000L, 0.1) }
+        analyzer.onVertical(endNs, 15.0)
+        val end = Geo.destination(start, 0.0, 10.0)
+        analyzer.onLocation(endNs, end.lat, end.lon, 10.0, 0.0, 5.0)
+        analyzer.flushSegment()
+        return endNs
+    }
+
+    @Test
     fun smoothRoadIsGoodAndHasNoEvents() {
         drive(40.0, 20.0, signal = noise(0.3))
         assertTrue(segments.size >= 5)
         assertTrue(segments.all { it.quality == RoadQuality.GOOD })
         assertTrue(segments.all { it.score > 80 })
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun moderateVibrationCanStillBeGoodPavement() {
+        drive(40.0, 12.0, signal = noise(1.15))
+        assertTrue(segments.isNotEmpty())
+        assertTrue(segments.all { it.roughness > 0.75 && it.quality == RoadQuality.GOOD && it.score >= 95 })
         assertTrue(events.isEmpty())
     }
 
@@ -154,12 +221,26 @@ class RoadAnalyzerTest {
     }
 
     @Test
+    fun lightSharpJoltIsNotAPothole() {
+        drive(40.0, 3.0) { 0.0 }
+        drive(40.0, 3.0) { t -> if (t in 1.0..1.04) 5.5 else 0.0 }
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
     fun slowHeaveIsSpeedBump() {
         drive(20.0, 3.0, signal = noise(0.3))
         drive(20.0, 3.0) { t -> if (t in 1.0..1.5) 3.0 * sin(2 * PI * (t - 1.0)) else 0.0 }
         drive(20.0, 3.0, signal = noise(0.3))
         assertEquals(listOf(EventType.SPEED_BUMP), events.map { it.type })
-        assertTrue(events.single().peak > 1.2)
+        assertTrue(events.single().peak > 1.45)
+    }
+
+    @Test
+    fun gentleHeaveIsNotASpeedBump() {
+        drive(20.0, 3.0) { 0.0 }
+        drive(20.0, 3.0) { t -> if (t in 1.0..1.5) 1.7 * sin(2 * PI * (t - 1.0)) else 0.0 }
+        assertTrue(events.isEmpty())
     }
 
     @Test
@@ -239,10 +320,14 @@ class RoadAnalyzerTest {
     @Test
     fun scoreAndQualityThresholds() {
         assertEquals(100, analyzer.score(0.1))
+        assertEquals(100, analyzer.score(0.75))
+        assertEquals(99, analyzer.score(0.76))
         assertEquals(0, analyzer.score(5.0))
-        assertEquals(RoadQuality.GOOD, analyzer.quality(0.5))
-        assertEquals(RoadQuality.FAIR, analyzer.quality(0.8))
-        assertEquals(RoadQuality.POOR, analyzer.quality(1.2))
-        assertEquals(RoadQuality.BAD, analyzer.quality(2.0))
+        assertEquals(RoadQuality.GOOD, analyzer.quality(0.89))
+        assertEquals(RoadQuality.FAIR, analyzer.quality(0.90))
+        assertEquals(RoadQuality.FAIR, analyzer.quality(1.29))
+        assertEquals(RoadQuality.POOR, analyzer.quality(1.30))
+        assertEquals(RoadQuality.POOR, analyzer.quality(1.89))
+        assertEquals(RoadQuality.BAD, analyzer.quality(1.90))
     }
 }

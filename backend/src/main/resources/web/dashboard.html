@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>BumpMap — Painel municipal</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
+    <link rel="stylesheet" href="/assets/app.css">
+    <link rel="stylesheet" href="/assets/dashboard.css">
+    <script type="module" src="/assets/dashboard.js"></script>
+</head>
+<body class="municipal">
+    <header class="top">
+        <div class="wrap top-inner">
+            <a class="brand" href="/"><span class="brand-icon" aria-hidden="true">↗</span>BumpMap</a>
+            <div class="languages" role="group" aria-label="Idioma" data-label="language">
+                <a href="/" class="municipal-link" data-text="tabMap">Mapa</a>
+                <button type="button" data-language="pt-BR" lang="pt-BR" aria-pressed="true">PT-BR</button>
+                <button type="button" data-language="en" lang="en" aria-pressed="false">EN</button>
+            </div>
+        </div>
+    </header>
+    <main class="wrap">
+        <section class="intro dashboard-intro">
+            <p class="eyebrow">BumpMap / <span data-text="monitoring">Monitoramento viário</span></p>
+            <h1 data-text="municipalDashboard">Painel municipal</h1>
+            <p class="intro-copy" data-text="dashboardIntro">Acompanhe as medições e priorize vistorias nos trechos com maior pontuação de penalidade.</p>
+            <div class="dashboard-actions">
+                <label class="city-control"><span data-text="city">Município</span> <select id="municipal-city" disabled></select></label>
+                <a class="action" id="municipal-report" hidden data-text="openReport">Relatório para PDF</a>
+                <a class="action" id="municipal-back" hidden data-text="backDashboard">Voltar ao painel</a>
+                <button class="action" id="municipal-print" type="button" hidden data-text="printReport">Imprimir / salvar PDF</button>
+            </div>
+            <p id="report-meta" hidden></p>
+        </section>
+        <p id="municipal-status" role="status" aria-live="polite"></p>
+        <noscript>Ative o JavaScript para abrir o painel. / Enable JavaScript to open the dashboard.</noscript>
+        <div id="municipal-content" hidden>
+            <section class="dashboard-section" aria-labelledby="municipal-summary">
+                <h2 id="municipal-summary" data-text="summary">Resumo</h2>
+                <dl class="kpis" id="municipal-kpis"></dl>
+                <p id="municipal-updated"></p>
+                <ul id="municipal-quality" class="dashboard-legend"></ul>
+            </section>
+            <section class="dashboard-section" aria-labelledby="overview-title">
+                <h2 id="overview-title" data-text="overview">Mapa dos trechos medidos</h2>
+                <div id="municipal-map" role="region" data-label="map" aria-label="Mapa"></div>
+                <svg id="municipal-overview" viewBox="0 0 720 260" role="img" data-label="overview" aria-label="Mapa dos trechos medidos"></svg>
+                <ul class="dashboard-legend map-legend">
+                    <li><span class="dot pothole"></span><span data-text="pothole">Buraco</span></li>
+                    <li><span class="dot speed_bump"></span><span data-text="speed_bump">Lombada</span></li>
+                </ul>
+            </section>
+            <section class="dashboard-section ranking" aria-labelledby="segment-title">
+                <h2 id="segment-title" data-text="topSegments">Top 50 piores trechos</h2>
+                <div class="table-scroll" id="municipal-segments"></div>
+            </section>
+            <section class="dashboard-section ranking" id="street-ranking" aria-labelledby="street-title">
+                <h2 id="street-title" data-text="worstStreets">Ruas com maior penalidade média</h2>
+                <div class="table-scroll" id="municipal-streets"></div>
+            </section>
+            <p class="municipal-method" data-text="method">As cores das linhas seguem a penalidade: até 25 pontos pela rugosidade do pavimento e 20 por buraco em cada medição. Lombadas aparecem como marcadores e em contagens; nem elas nem a velocidade somam pontos. A quilometragem inclui medições repetidas e serve de base para lombadas por km. A distribuição de qualidade conta trechos observados do OpenStreetMap. Pontuação maior indica prioridade para vistoria, não laudo técnico.</p>
+        </div>
+    </main>
+    <footer class="wrap geography-credit">
+        <a href="https://www.openstreetmap.org/copyright" data-text="osmCredit">© colaboradores do OpenStreetMap</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais/15774-malhas.html">IBGE</a>
+    </footer>
+</body>
+</html>

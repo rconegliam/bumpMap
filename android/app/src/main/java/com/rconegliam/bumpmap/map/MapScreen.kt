@@ -1,6 +1,9 @@
 package com.rconegliam.bumpmap.map
 
+import android.content.Context
 import android.graphics.Color
+import android.graphics.PointF
+import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,26 +12,34 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -36,18 +47,35 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rconegliam.bumpmap.R
-import com.rconegliam.bumpmap.detection.DetectionStore
 import com.rconegliam.bumpmap.detection.EventType
-import com.rconegliam.bumpmap.detection.GeoJson
+import com.rconegliam.bumpmap.detection.Geo
+import com.rconegliam.bumpmap.detection.MAP_QUALITY
+import com.rconegliam.bumpmap.detection.MEAN_SPEED
+import com.rconegliam.bumpmap.detection.POTHOLE_COUNT
+import com.rconegliam.bumpmap.detection.SPEED_BUMP_COUNT
+import com.rconegliam.bumpmap.detection.RoadMapMetrics
 import com.rconegliam.bumpmap.detection.RoadQuality
 import com.rconegliam.bumpmap.detection.color
 import com.rconegliam.bumpmap.detection.labelRes
+import com.rconegliam.bumpmap.recorder.LiveTripState
+import com.rconegliam.bumpmap.recorder.RecorderState
+import com.rconegliam.bumpmap.recorder.RecordingButton
+import com.rconegliam.bumpmap.sync.PilotMapApi
+import com.rconegliam.bumpmap.sync.PilotViewport
+import com.rconegliam.bumpmap.sync.RecordingSync
+import com.rconegliam.bumpmap.sync.rememberSyncState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import com.rconegliam.bumpmap.ui.currentLocale
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
@@ -56,11 +84,20 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-private const val DETECTIONS_SOURCE = "bumpmap-detections"
-private const val SEGMENTS_LAYER = "bumpmap-segments"
-private const val EVENTS_LAYER = "bumpmap-events"
+private const val VIEWPORT_REFRESH_DELAY_MS = 1_500L
+
+private enum class DetectionLayers(val prefix: String) {
+    SHARED("bumpmap"), LIVE("bumpmap-live");
+
+    val source = "$prefix-detections"
+    val segments = "$prefix-segments"
+    val events = "$prefix-events"
+    val speed = "$prefix-speeds"
+}
 
 // Between Barueri and São Paulo, the beta cities.
 private val START_POSITION = CameraPosition.Builder()
@@ -68,72 +105,298 @@ private val START_POSITION = CameraPosition.Builder()
     .zoom(10.5)
     .build()
 
+private enum class MapFilter(val label: Int, val event: EventType?, val count: String?) {
+    ALL(R.string.map_filter_all, null, null),
+    POTHOLES(R.string.map_filter_potholes, EventType.POTHOLE, POTHOLE_COUNT),
+    BUMPS(R.string.map_filter_bumps, EventType.SPEED_BUMP, SPEED_BUMP_COUNT),
+}
+
 @Composable
-fun MapScreen(modifier: Modifier = Modifier) {
+internal fun MapScreen(
+    followMode: MapFollowMode,
+    onFollowModeChange: (MapFollowMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val language = currentLocale().language
+    val preferences = remember(context) { context.getSharedPreferences("map-settings", Context.MODE_PRIVATE) }
+    var orientation by remember(preferences) {
+        mutableStateOf(MapOrientation.fromPreference(preferences.getString("orientation", null)))
+    }
+    var showLegend by remember(preferences) { mutableStateOf(preferences.getBoolean("show_legend", true)) }
     val mapView = remember { MapView(context) }
     MapLifecycle(mapView)
-    val detectionsVersion by DetectionStore.version.collectAsStateWithLifecycle()
+    val recorderStatus by RecorderState.status.collectAsStateWithLifecycle()
+    val isRecording = recorderStatus.isRecording
+    val liveTrip by LiveTripState.trip.collectAsStateWithLifecycle()
+    val sync = rememberSyncState()
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
-    var featureCount by remember { mutableIntStateOf(0) }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    var pilotViewport by remember { mutableStateOf<PilotViewport?>(null) }
+    var unavailable by remember { mutableStateOf(false) }
+    val viewport = remember { MutableStateFlow<String?>(null) }
+    var filter by rememberSaveable { mutableStateOf(MapFilter.ALL) }
+    var speedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val showSpeed = speedPreference ?: isRecording
+    var selection by remember(isRecording) { mutableStateOf<RoadSelection?>(null) }
+    val tapRadius = with(LocalDensity.current) { 12.dp.toPx() }
+    val features = remember(pilotViewport) {
+        pilotViewport?.features.orEmpty().distinctBy { it.id() }.onEach { feature ->
+            RoadMapMetrics.from(feature)?.let { feature.addStringProperty(MAP_QUALITY, it.quality.code) }
+        }
+    }
 
-    LaunchedEffect(loadedStyle, detectionsVersion) {
+    // Shared road observations are fetched separately from the current trip.
+    LaunchedEffect(viewport) {
+        viewport.combine(RecordingSync.publishedVersion) { bbox, _ -> bbox }
+            .conflate()
+            .collect { bbox ->
+                if (bbox == null) {
+                    pilotViewport = null
+                    unavailable = false
+                    return@collect
+                }
+                val result = withContext(Dispatchers.IO) { runCatching { PilotMapApi.readViewport(bbox) } }
+                val failure = result.exceptionOrNull()
+                if (failure is CancellationException) throw failure
+                unavailable = result.isFailure
+                pilotViewport = result.getOrNull()
+                // Following GPS can move the camera on every animation frame.
+                delay(VIEWPORT_REFRESH_DELAY_MS)
+            }
+    }
+    LaunchedEffect(loadedStyle, features) {
+        loadedStyle?.getSourceAs<GeoJsonSource>(DetectionLayers.SHARED.source)
+            ?.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+    LaunchedEffect(loadedStyle, liveTrip, isRecording) {
         val style = loadedStyle ?: return@LaunchedEffect
-        val features = withContext(Dispatchers.IO) { DetectionStore.loadFeatures(context) }
-        featureCount = features.size
-        if (style.isFullyLoaded) {
-            style.getSourceAs<GeoJsonSource>(DETECTIONS_SOURCE)?.setGeoJson(GeoJson.collection(features))
+        val geoJson = if (isRecording) withContext(Dispatchers.Default) { liveTrip.toGeoJson() }
+            else FeatureCollection.fromFeatures(emptyArray<Feature>())
+        style.getSourceAs<GeoJsonSource>(DetectionLayers.LIVE.source)?.setGeoJson(geoJson)
+    }
+    LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
+        loadedStyle?.applyFilters(filter, showSpeed, isRecording)
+    }
+    DisposableEffect(map, tapRadius, isRecording) {
+        val currentMap = map ?: return@DisposableEffect onDispose {}
+        val idleListener = MapLibreMap.OnCameraIdleListener { viewport.value = currentMap.viewportBbox() }
+        val clickListener = MapLibreMap.OnMapClickListener { position ->
+            val pixel = currentMap.projection.toScreenLocation(position)
+            selection = currentMap.nearestRoad(pixel, tapRadius, isRecording)
+            selection != null
+        }
+        currentMap.addOnMapClickListener(clickListener)
+        currentMap.addOnCameraIdleListener(idleListener)
+        onDispose {
+            currentMap.removeOnMapClickListener(clickListener)
+            currentMap.removeOnCameraIdleListener(idleListener)
         }
     }
 
     Box(modifier.fillMaxSize()) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it },
             factory = {
                 mapView.apply {
-                    getMapAsync { map ->
-                        map.cameraPosition = START_POSITION
-                        map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
+                    getMapAsync { readyMap ->
+                        readyMap.cameraPosition = START_POSITION
+                        readyMap.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                             localizeLabels(style, language)
-                            addDetectionLayers(style)
+                            DetectionLayers.entries.forEach { style.addDetectionLayers(it) }
                             loadedStyle = style
+                            viewport.value = readyMap.viewportBbox()
                         }
+                        map = readyMap
                     }
                 }
             },
         )
-        if (featureCount == 0) {
+        val notice = when {
+            unavailable -> R.string.map_unavailable
+            features.isEmpty() -> R.string.map_no_data
+            else -> null
+        }
+        if (notice != null && !isRecording) {
             Card(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(12.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.map_no_data),
+                    text = stringResource(notice),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(12.dp),
                 )
             }
         } else {
-            Legend(
-                Modifier
-                    .align(Alignment.TopEnd)
+            MapControls(
+                filter = filter,
+                showSpeed = showSpeed,
+                canZoomForMore = pilotViewport?.hasMore == true,
+                isRecording = isRecording,
+                showLegend = showLegend,
+                onFilter = {
+                    filter = it
+                    selection = null
+                },
+                onShowSpeed = { speedPreference = !showSpeed },
+                onToggleLegend = {
+                    showLegend = !showLegend
+                    preferences.edit().putBoolean("show_legend", showLegend).apply()
+                },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
                     .padding(12.dp),
             )
+        }
+        Column(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val pendingBlocks = sync.pending.groups
+            if (selection != null || pendingBlocks > 0) {
+                // Reserve space for the buttons before measuring the cards.
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    selection?.let { RoadDetails(it) }
+                    if (pendingBlocks > 0) {
+                        Card {
+                            Column(
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    pluralStringResource(
+                                        R.plurals.map_pending_upload_blocks, pendingBlocks, pendingBlocks,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                sync.message?.let {
+                                    Text(stringResource(it), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapOrientationButton(orientation) {
+                    orientation = it
+                    preferences.edit().putString("orientation", it.key).apply()
+                }
+                MapLocationButton(
+                    map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio,
+                    orientation, followMode, onFollowModeChange,
+                )
+                RecordingButton(isRecording)
+            }
+        }
+    }
+}
+
+private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float, isRecording: Boolean): RoadSelection? {
+    val area = RectF(pixel.x - radius, pixel.y - radius, pixel.x + radius, pixel.y + radius)
+    val candidates = if (isRecording) {
+        queryRenderedFeatures(area, DetectionLayers.LIVE.segments, DetectionLayers.SHARED.segments)
+    } else queryRenderedFeatures(area, DetectionLayers.SHARED.segments)
+    return nearestRoad(candidates, radius.toDouble()) { line ->
+        val points = line.coordinates().map { projection.toScreenLocation(LatLng(it.latitude(), it.longitude())) }
+        points.zipWithNext { a, b ->
+            Geo.distanceToSegment(
+                (a.x - pixel.x).toDouble(), (a.y - pixel.y).toDouble(),
+                (b.x - pixel.x).toDouble(), (b.y - pixel.y).toDouble(),
+            )
+        }.minOrNull() ?: Double.POSITIVE_INFINITY
+    }
+}
+
+private fun MapLibreMap.viewportBbox(): String? {
+    val bounds = projection.visibleRegion.latLngBounds
+    val west = bounds.longitudeWest
+    val east = bounds.longitudeEast
+    val south = bounds.latitudeSouth
+    val north = bounds.latitudeNorth
+    if (west !in -180.0..180.0 || east !in -180.0..180.0 ||
+        east - west !in 0.000001..1.0 || north - south !in 0.000001..1.0
+    ) return null
+    return "$west,$south,$east,$north"
+}
+
+@Composable
+private fun MapControls(
+    filter: MapFilter,
+    showSpeed: Boolean,
+    canZoomForMore: Boolean,
+    isRecording: Boolean,
+    showLegend: Boolean,
+    onFilter: (MapFilter) -> Unit,
+    onShowSpeed: () -> Unit,
+    onToggleLegend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(modifier) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MapFilter.entries.forEach { option ->
+                    FilterChip(
+                        selected = filter == option,
+                        onClick = { onFilter(option) },
+                        label = { Text(stringResource(option.label)) },
+                    )
+                }
+            }
+            if (showLegend) {
+                if (isRecording) {
+                    Text(stringResource(R.string.map_current_trip), style = MaterialTheme.typography.labelMedium)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoadQuality.entries.forEach { quality ->
+                        LegendRow(ComposeColor(quality.color), stringResource(quality.labelRes), isLine = true)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EventType.entries.filter { filter.event == null || it == filter.event }.forEach { type ->
+                        LegendRow(ComposeColor(type.color), stringResource(type.labelRes), isLine = false)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = showSpeed,
+                    onClick = onShowSpeed,
+                    label = { Text(stringResource(R.string.map_show_speed)) },
+                )
+                TextButton(onClick = onToggleLegend) {
+                    Text(stringResource(if (showLegend) R.string.map_hide_legend else R.string.map_show_legend))
+                }
+            }
+            if (canZoomForMore) {
+                Text(stringResource(R.string.map_zoom_for_more), style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
 @Composable
-private fun Legend(modifier: Modifier = Modifier) {
-    Card(modifier) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            RoadQuality.entries.forEach { quality ->
-                LegendRow(ComposeColor(quality.color), stringResource(quality.labelRes), isLine = true)
-            }
-            EventType.entries.forEach { type ->
-                LegendRow(ComposeColor(type.color), stringResource(type.labelRes), isLine = false)
+private fun RoadDetails(selection: RoadSelection) {
+    Card {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val source = if (selection.isLive) R.string.map_live_segment else R.string.map_shared_segment
+            Text(stringResource(source), style = MaterialTheme.typography.labelMedium)
+            LegendRow(ComposeColor(selection.quality.color), stringResource(selection.quality.labelRes), isLine = true)
+            Text(stringResource(R.string.map_mean_speed_value, selection.meanSpeedKmh))
+            selection.sharedMetrics?.let { metrics ->
+                Text(stringResource(R.string.map_obstacle_counts, metrics.potholes, metrics.speedBumps))
+                Text(stringResource(R.string.map_penalty_points, metrics.penaltyPoints))
             }
         }
     }
@@ -153,33 +416,36 @@ private fun LegendRow(color: ComposeColor, label: String, isLine: Boolean) {
 }
 
 /** Road segments colored by quality, with potholes and speed bumps as dots on top. */
-private fun addDetectionLayers(style: Style) {
-    style.addSource(GeoJsonSource(DETECTIONS_SOURCE, GeoJson.collection(emptyList())))
-    style.addLayer(
-        LineLayer(SEGMENTS_LAYER, DETECTIONS_SOURCE)
-            .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("segment")))
-            .withProperties(
-                PropertyFactory.lineColor(
-                    Expression.match(
-                        Expression.get("quality"),
-                        Expression.color(Color.GRAY),
-                        *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
-                    ),
+private fun Style.addDetectionLayers(layers: DetectionLayers) {
+    val live = layers == DetectionLayers.LIVE
+    addSource(GeoJsonSource(layers.source, FeatureCollection.fromFeatures(emptyArray<Feature>())))
+    val segments = LineLayer(layers.segments, layers.source)
+        .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("segment")))
+        .withProperties(
+            PropertyFactory.lineColor(
+                Expression.match(
+                    Expression.get(MAP_QUALITY),
+                    Expression.color(Color.GRAY),
+                    *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
                 ),
-                PropertyFactory.lineWidth(
-                    Expression.interpolate(
-                        Expression.linear(),
-                        Expression.zoom(),
-                        Expression.stop(10, 2f),
-                        Expression.stop(16, 7f),
-                    ),
-                ),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
-    )
-    style.addLayer(
-        CircleLayer(EVENTS_LAYER, DETECTIONS_SOURCE)
+            PropertyFactory.lineWidth(
+                Expression.interpolate(
+                    Expression.linear(),
+                    Expression.zoom(),
+                    Expression.stop(10, 2f),
+                    Expression.stop(16, 7f),
+                ),
+            ),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    if (live) {
+        segments.setProperties(PropertyFactory.lineDasharray(arrayOf(2f, 1f)))
+        addLayerBelow(segments, DetectionLayers.SHARED.events)
+    } else addLayer(segments)
+    addLayer(
+        CircleLayer(layers.events, layers.source)
             .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("event")))
             .withProperties(
                 PropertyFactory.circleColor(
@@ -189,11 +455,61 @@ private fun addDetectionLayers(style: Style) {
                         *EventType.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
                     ),
                 ),
-                PropertyFactory.circleRadius(6f),
+                PropertyFactory.circleRadius(obstacleCircleSize(if (live) 8f else 6f)),
                 PropertyFactory.circleStrokeColor(Color.WHITE),
-                PropertyFactory.circleStrokeWidth(2f),
+                PropertyFactory.circleStrokeWidth(obstacleCircleSize(2f)),
             ),
     )
+    addLayer(
+        SymbolLayer(layers.speed, layers.source)
+            .withProperties(
+                PropertyFactory.visibility(Property.NONE),
+                PropertyFactory.symbolPlacement(
+                    if (live) Property.SYMBOL_PLACEMENT_POINT else Property.SYMBOL_PLACEMENT_LINE_CENTER,
+                ),
+                PropertyFactory.textField(
+                    Expression.concat(
+                        Expression.toString(Expression.round(Expression.get(MEAN_SPEED))),
+                        Expression.literal(" km/h"),
+                    ),
+                ),
+                PropertyFactory.textSize(12f),
+                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                PropertyFactory.textColor(Color.BLACK),
+                PropertyFactory.textHaloColor(Color.WHITE),
+                PropertyFactory.textHaloWidth(2f),
+            ),
+    )
+}
+
+internal fun obstacleCircleSize(defaultSize: Float): Expression =
+    Expression.match(
+        Expression.get("type"),
+        Expression.literal(defaultSize),
+        Expression.stop(EventType.POTHOLE.code, defaultSize / 2),
+    )
+
+private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecording: Boolean) {
+    val segments = Expression.eq(Expression.get("kind"), Expression.literal("segment"))
+    val events = Expression.eq(Expression.get("kind"), Expression.literal("event"))
+    val segmentFilter = filter.count?.let {
+        Expression.all(segments, Expression.gt(Expression.get(it), Expression.literal(0)))
+    } ?: segments
+    val eventFilter = filter.event?.let {
+        Expression.all(events, Expression.eq(Expression.get("type"), Expression.literal(it.code)))
+    } ?: events
+    DetectionLayers.entries.forEach { layers ->
+        val lines = if (layers == DetectionLayers.SHARED) segmentFilter else segments
+        getLayerAs<LineLayer>(layers.segments)?.setFilter(lines)
+        getLayerAs<CircleLayer>(layers.events)?.setFilter(eventFilter)
+        getLayerAs<SymbolLayer>(layers.speed)?.apply {
+            setFilter(if (layers == DetectionLayers.LIVE) {
+                Expression.eq(Expression.get("kind"), Expression.literal("speed"))
+            } else lines)
+            val visible = showSpeed && (layers == DetectionLayers.LIVE) == isRecording
+            setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
+        }
+    }
 }
 
 @Composable

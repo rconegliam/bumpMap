@@ -1,35 +1,65 @@
 package com.rconegliam.bumpmap.recorder
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
-import com.rconegliam.bumpmap.R
+import com.rconegliam.bumpmap.detection.DetectionStore
+import com.rconegliam.bumpmap.detection.isRecordingSummary
+import com.rconegliam.bumpmap.detection.trimLegacyDetections
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.io.IOException
+import java.util.UUID
 
+/** Finished summary blocks waiting for the server. */
+data class PendingUploads(val groups: Int = 0, val bytes: Long = 0)
+
+/** App-private queue of privacy-trimmed summary blocks. */
 object RecordingStore {
-    private const val DIR = "recordings"
+    private val activeNames = mutableSetOf<String>()
 
-    fun fileName(now: Date): String =
-        "bumpmap_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(now) + ".csv"
+    @Synchronized
+    internal fun newSummary(context: Context, tripId: UUID, block: Int): File =
+        DetectionStore.newSummary(context, tripId, block).also { activeNames += it.name }
 
-    fun newFile(context: Context, now: Date = Date()): File = File(dir(context), fileName(now))
-
-    fun list(context: Context): List<File> =
-        dir(context).listFiles { file -> file.extension == "csv" }
-            ?.sortedByDescending { it.lastModified() }
-            .orEmpty()
-
-    fun shareIntent(context: Context, file: File): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val send = Intent(Intent.ACTION_SEND)
-            .setType("text/csv")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return Intent.createChooser(send, context.getString(R.string.recording_share_chooser))
+    @Synchronized
+    fun finish(file: File) {
+        activeNames.remove(file.name)
     }
 
-    private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
+    /** Finished files only. A mid-recording process exit also leaves a recoverable summary. */
+    @Synchronized
+    internal fun finishedFiles(context: Context): List<File> =
+        DetectionStore.list(context)
+            .filter { it.name !in activeNames }
+            .sortedBy { it.name }
+
+    fun pending(context: Context): PendingUploads {
+        val files = finishedFiles(context)
+        return PendingUploads(files.map { it.nameWithoutExtension }.distinct().size, files.sumOf { it.length() })
+    }
+
+    internal fun uploadFiles(context: Context): List<File> =
+        finishedFiles(context).filter(File::isRecordingSummary).sortedBy(File::lastModified)
+
+    @Synchronized
+    internal fun stageLegacySummaries(context: Context) {
+        val preferences = context.getSharedPreferences("privacy-trimmed-legacy", Context.MODE_PRIVATE)
+        val detections = File(context.filesDir, "detections")
+        val recordings = File(context.filesDir, "recordings")
+        val legacyName = Regex("""bumpmap_[0-9]{8}_[0-9]{6}""")
+        for (file in detections.listFiles().orEmpty()) {
+            val name = file.nameWithoutExtension
+            if (file.extension != "ndjson" || !legacyName.matches(name) || preferences.contains(name) ||
+                !File(recordings, "$name.csv").isFile) continue
+            val id = UUID.nameUUIDFromBytes("privacy-trimmed-legacy/$name".encodeToByteArray())
+            val staged = DetectionStore.summaryPath(context, id, 0)
+            if (!staged.exists()) {
+                val lines = file.useLines(block = ::trimLegacyDetections)
+                if (!lines.isNullOrEmpty()) {
+                    val temporary = File(staged.parentFile, "${staged.name}.tmp")
+                    temporary.bufferedWriter().use { output -> lines.forEach { output.appendLine(it) } }
+                    if (!temporary.renameTo(staged)) throw IOException("Cannot stage private legacy summary")
+                }
+            }
+            if (!preferences.edit().putBoolean(name, true).commit()) throw IOException("Cannot checkpoint legacy summary")
+        }
+    }
 }

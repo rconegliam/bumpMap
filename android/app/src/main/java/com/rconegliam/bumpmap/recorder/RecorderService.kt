@@ -23,41 +23,43 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.rconegliam.bumpmap.BuildConfig
 import com.rconegliam.bumpmap.MainActivity
 import com.rconegliam.bumpmap.R
-import com.rconegliam.bumpmap.detection.DetectionStore
 import com.rconegliam.bumpmap.detection.EventType
-import com.rconegliam.bumpmap.detection.GeoJson
 import com.rconegliam.bumpmap.detection.RoadAnalyzer
 import com.rconegliam.bumpmap.detection.RoadEvent
 import com.rconegliam.bumpmap.detection.RoadSegment
+import com.rconegliam.bumpmap.detection.SummaryObservations
+import com.rconegliam.bumpmap.detection.TripPrivacy
+import com.rconegliam.bumpmap.sync.RecordingSync
 import java.io.BufferedWriter
 import java.io.File
+import java.io.IOException
+import java.util.UUID
 
 /**
- * Foreground service that writes accelerometer, gyroscope, gravity and GPS readings to a CSV file
- * while the user drives, and runs [RoadAnalyzer] on the fly to rate the road and detect potholes and
- * speed bumps. All sensor/location callbacks and file writes run on one worker thread.
+ * Runs [RoadAnalyzer] on live sensor and GPS readings and stages only its derived observations.
+ * All sensor/location callbacks and file writes run on one worker thread.
  */
 class RecorderService : Service(), SensorEventListener, LocationListener {
 
     companion object {
         private const val ACTION_START = "com.rconegliam.bumpmap.recorder.START"
         private const val ACTION_STOP = "com.rconegliam.bumpmap.recorder.STOP"
-        private const val ACTION_MARK = "com.rconegliam.bumpmap.recorder.MARK"
-        private const val EXTRA_MARK = "mark"
         private const val CHANNEL_ID = "recording"
         private const val NOTIFICATION_ID = 1
         private const val SENSOR_PERIOD_US = 10_000 // 100 Hz
         private const val GPS_INTERVAL_MS = 1_000L
         private const val PUBLISH_INTERVAL_MS = 1_000L
-        private const val WAKE_LOCK_TIMEOUT_MS = 4 * 60 * 60 * 1000L
+        private const val SUMMARY_INTERVAL_MS = 5 * 60_000L
+        private const val SUMMARY_CLOSE_GRACE_MS = 1_000L
+        private const val WAKE_LOCK_TIMEOUT_MS = SUMMARY_INTERVAL_MS + 60_000L
         private const val GRAVITY_LOW_PASS = 0.9f
 
         fun start(context: Context) {
@@ -66,10 +68,6 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
 
         fun stop(context: Context) {
             context.startService(intent(context, ACTION_STOP))
-        }
-
-        fun mark(context: Context, type: MarkType) {
-            context.startService(intent(context, ACTION_MARK).putExtra(EXTRA_MARK, type.code))
         }
 
         fun hasLocationPermission(context: Context): Boolean =
@@ -84,13 +82,19 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private lateinit var locationManager: LocationManager
     private lateinit var workerThread: HandlerThread
     private lateinit var worker: Handler
-    private var wakeLock: PowerManager.WakeLock? = null
     private var recording = false
 
     // Accessed only on the worker thread.
-    private var writer: BufferedWriter? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private lateinit var tripId: UUID
+    private var block = 0
+    private var summaryFile: File? = null
     private var detectionWriter: BufferedWriter? = null
     private var analyzer: RoadAnalyzer? = null
+    private var liveTrip = LiveTripBuffer()
+    private var liveTripChanged = false
+    private lateinit var tripPrivacy: TripPrivacy
+    private var closingSummary = false
     private var potholes = 0
     private var speedBumps = 0
     private var lastSegment: RoadSegment? = null
@@ -99,13 +103,24 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     private var hasGravitySensor = false
     private val shake = RollingRms(windowNs = 1_000_000_000L)
     private var sensorSamples = 0L
-    private var locationFixes = 0L
     private var speedKmh: Float? = null
     private var accuracyM: Float? = null
-    private var marks = 0
+    private var latitude: Double? = null
+
+    private val checkpoint = Runnable {
+        val activeAnalyzer = analyzer ?: return@Runnable
+        wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+        activeAnalyzer.flushSegment()
+        closingSummary = true
+        worker.postDelayed(checkpointDeadline, SUMMARY_CLOSE_GRACE_MS)
+        advanceObservations(activeAnalyzer)
+    }
+
+    private val checkpointDeadline = Runnable { completeCheckpoint() }
 
     private val publisher = object : Runnable {
         override fun run() {
+            if (analyzer == null) return
             publishStatus()
             worker.postDelayed(this, PUBLISH_INTERVAL_MS)
         }
@@ -125,19 +140,6 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         when (intent?.action) {
             ACTION_START -> startRecording()
             ACTION_STOP -> stopRecording()
-            ACTION_MARK -> {
-                val type = MarkType.entries.firstOrNull { it.code == intent.getStringExtra(EXTRA_MARK) }
-                if (!recording) {
-                    stopSelf()
-                } else if (type != null) {
-                    val tNs = SystemClock.elapsedRealtimeNanos()
-                    worker.post {
-                        writer?.appendLine(CsvRows.mark(tNs, type))
-                        marks++
-                        publishStatus()
-                    }
-                }
-            }
         }
         return START_NOT_STICKY
     }
@@ -156,26 +158,26 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
         )
         recording = true
-        wakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BumpMap:recording")
-            .apply { acquire(WAKE_LOCK_TIMEOUT_MS) }
-
         val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        val gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         val gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
-        val file = RecordingStore.newFile(this)
         val startedAtMs = System.currentTimeMillis()
-        val startedAtElapsedNs = SystemClock.elapsedRealtimeNanos()
 
         worker.post {
+            tripId = UUID.randomUUID()
+            block = 0
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BumpMap:recording")
+                .apply {
+                    setReferenceCounted(false)
+                    acquire(WAKE_LOCK_TIMEOUT_MS)
+                }
             resetCounters(gravitySensor != null)
-            writer = file.bufferedWriter().apply {
-                writeHeader(this, startedAtMs, startedAtElapsedNs, accelerometer, gyroscope, gravitySensor)
-            }
-            detectionWriter = DetectionStore.fileFor(this@RecorderService, file.name).bufferedWriter()
+            tripPrivacy = TripPrivacy(SummaryObservations(::writeDetection))
             analyzer = RoadAnalyzer(onSegment = ::onSegment, onEvent = ::onEvent)
+            scheduleCheckpoint()
+            worker.postDelayed(publisher, PUBLISH_INTERVAL_MS)
         }
-        listOfNotNull(accelerometer, gyroscope, gravitySensor).forEach { sensor ->
+        listOfNotNull(accelerometer, gravitySensor).forEach { sensor ->
             sensorManager.registerListener(this, sensor, SENSOR_PERIOD_US, worker)
         }
         locationManager.requestLocationUpdates(
@@ -188,12 +190,9 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         RecorderState.update {
             RecorderStatus(
                 isRecording = true,
-                fileName = file.name,
                 startedAtMs = startedAtMs,
-                finishedCount = it.finishedCount,
             )
         }
-        worker.postDelayed(publisher, PUBLISH_INTERVAL_MS)
     }
 
     private fun stopRecording() {
@@ -202,10 +201,6 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             return
         }
         stopListening()
-        worker.post {
-            closeWriter()
-            RecorderState.update { RecorderStatus(finishedCount = it.finishedCount + 1) }
-        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -214,29 +209,38 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         recording = false
         sensorManager.unregisterListener(this)
         locationManager.removeUpdates(this)
-        worker.removeCallbacks(publisher)
-        wakeLock?.takeIf { it.isHeld }?.release()
-        wakeLock = null
+        worker.post {
+            worker.removeCallbacks(checkpoint)
+            worker.removeCallbacks(checkpointDeadline)
+            worker.removeCallbacks(publisher)
+            closingSummary = false
+            analyzer?.let { activeAnalyzer ->
+                activeAnalyzer.flushSegment()
+                tripPrivacy.pendingSegmentEndNs?.let {
+                    activeAnalyzer.finishEventsThrough(it, SystemClock.elapsedRealtimeNanos())
+                }
+                tripPrivacy.finish()
+            }
+            finishSummary()
+            analyzer = null
+            LiveTripState.publish(LiveTrip())
+            wakeLock?.takeIf { it.isHeld }?.release()
+            wakeLock = null
+            RecorderState.update { RecorderStatus() }
+        }
     }
 
     override fun onDestroy() {
-        if (recording) {
-            stopListening()
-            worker.post {
-                closeWriter()
-                RecorderState.update { RecorderStatus(finishedCount = it.finishedCount + 1) }
-            }
-        }
+        if (recording) stopListening()
         workerThread.quitSafely()
         super.onDestroy()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        val out = writer ?: return
+        val activeAnalyzer = analyzer ?: return
         val v = event.values
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
-                out.appendLine(CsvRows.vector('a', event.timestamp, v[0], v[1], v[2]))
                 sensorSamples++
                 if (!hasGravitySensor) {
                     // Phones without a gravity sensor: estimate gravity with a low-pass filter.
@@ -248,15 +252,11 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
                 if (hasGravity) {
                     val vertical = SignalMath.verticalLinear(v[0], v[1], v[2], gravity[0], gravity[1], gravity[2])
                     shake.add(event.timestamp, vertical)
-                    analyzer?.onVertical(event.timestamp, vertical)
+                    activeAnalyzer.onVertical(event.timestamp, vertical)
+                    advanceObservations(activeAnalyzer)
                 }
             }
-            Sensor.TYPE_GYROSCOPE -> {
-                out.appendLine(CsvRows.vector('g', event.timestamp, v[0], v[1], v[2]))
-                sensorSamples++
-            }
             Sensor.TYPE_GRAVITY -> {
-                out.appendLine(CsvRows.vector('v', event.timestamp, v[0], v[1], v[2]))
                 v.copyInto(gravity, endIndex = 3)
                 hasGravity = true
                 sensorSamples++
@@ -267,20 +267,8 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
 
     override fun onLocationChanged(location: Location) {
-        val out = writer ?: return
-        out.appendLine(
-            CsvRows.location(
-                tNs = location.elapsedRealtimeNanos,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                altitude = if (location.hasAltitude()) location.altitude else Double.NaN,
-                speedMps = if (location.hasSpeed()) location.speed else Float.NaN,
-                bearing = if (location.hasBearing()) location.bearing else Float.NaN,
-                accuracyM = if (location.hasAccuracy()) location.accuracy else Float.NaN,
-            ),
-        )
-        locationFixes++
-        analyzer?.onLocation(
+        val activeAnalyzer = analyzer ?: return
+        activeAnalyzer.onLocation(
             tNs = location.elapsedRealtimeNanos,
             lat = location.latitude,
             lon = location.longitude,
@@ -288,30 +276,43 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             bearingDeg = if (location.hasBearing()) location.bearing.toDouble() else Double.NaN,
             accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble() else Double.NaN,
         )
+        advanceObservations(activeAnalyzer)
         speedKmh = if (location.hasSpeed()) location.speed * 3.6f else null
         accuracyM = if (location.hasAccuracy()) location.accuracy else null
+        latitude = location.latitude
     }
 
     private fun onSegment(segment: RoadSegment) {
         lastSegment = segment
-        writeDetection(GeoJson.feature(segment))
+        liveTrip.add(segment)
+        liveTripChanged = true
+        tripPrivacy.addSegment(segment)
     }
 
     private fun onEvent(event: RoadEvent) {
-        writer?.appendLine(CsvRows.event(event))
         when (event.type) {
             EventType.POTHOLE -> potholes++
             EventType.SPEED_BUMP -> speedBumps++
         }
-        writeDetection(GeoJson.feature(event))
+        liveTrip.add(event)
+        liveTripChanged = true
+        tripPrivacy.addEvent(event)
         publishStatus()
     }
 
     private fun writeDetection(feature: String) {
-        val out = detectionWriter ?: return
-        out.appendLine(feature)
-        out.flush()
-        DetectionStore.notifyChanged()
+        try {
+            val out = detectionWriter ?: RecordingStore.newSummary(this, tripId, block++).let { file ->
+                summaryFile = file
+                file.bufferedWriter().also { detectionWriter = it }
+            }
+            out.appendLine(feature)
+            out.flush()
+        } catch (error: IOException) {
+            Log.e("BumpMap", "Cannot save map measurements", error)
+            analyzer = null
+            stopSelf()
+        }
     }
 
     // Overridden explicitly: these have no default implementation before Android 11.
@@ -326,25 +327,30 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         hasGravitySensor = gravitySensorPresent
         hasGravity = false
         sensorSamples = 0
-        locationFixes = 0
         speedKmh = null
         accuracyM = null
-        marks = 0
+        latitude = null
         potholes = 0
         speedBumps = 0
         lastSegment = null
+        liveTrip = LiveTripBuffer()
+        liveTripChanged = false
+        LiveTripState.publish(LiveTrip())
     }
 
     private fun publishStatus() {
-        if (writer == null) return
+        if (analyzer == null) return
+        if (liveTripChanged) {
+            LiveTripState.publish(liveTrip.snapshot())
+            liveTripChanged = false
+        }
         RecorderState.update {
             it.copy(
                 sensorSamples = sensorSamples,
-                locationFixes = locationFixes,
                 speedKmh = speedKmh,
                 accuracyM = accuracyM,
+                latitude = latitude,
                 shakeRms = shake.value,
-                marks = marks,
                 potholes = potholes,
                 speedBumps = speedBumps,
                 roadScore = lastSegment?.score,
@@ -353,32 +359,36 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         }
     }
 
-    private fun closeWriter() {
-        runCatching { writer?.close() }
-        writer = null
-        runCatching { detectionWriter?.close() }
-        detectionWriter = null
-        analyzer = null
+    private fun advanceObservations(activeAnalyzer: RoadAnalyzer) {
+        tripPrivacy.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
+        if (closingSummary && tripPrivacy.pendingSegmentEndNs == null) completeCheckpoint()
     }
 
-    private fun writeHeader(
-        out: BufferedWriter,
-        startedAtMs: Long,
-        startedAtElapsedNs: Long,
-        accelerometer: Sensor?,
-        gyroscope: Sensor?,
-        gravitySensor: Sensor?,
-    ) {
-        out.appendLine(CsvRows.meta("format", 2))
-        out.appendLine(CsvRows.meta("app_version", BuildConfig.VERSION_NAME))
-        out.appendLine(CsvRows.meta("device", "${Build.MANUFACTURER} ${Build.MODEL}"))
-        out.appendLine(CsvRows.meta("android_sdk", Build.VERSION.SDK_INT))
-        out.appendLine(CsvRows.meta("started_at_epoch_ms", startedAtMs))
-        out.appendLine(CsvRows.meta("started_at_elapsed_ns", startedAtElapsedNs))
-        out.appendLine(CsvRows.meta("accelerometer", accelerometer?.name))
-        out.appendLine(CsvRows.meta("gyroscope", gyroscope?.name))
-        out.appendLine(CsvRows.meta("gravity", gravitySensor?.name))
-        out.appendLine(CsvRows.HEADER)
+    private fun scheduleCheckpoint() =
+        worker.postDelayed(checkpoint, SUMMARY_INTERVAL_MS - SUMMARY_CLOSE_GRACE_MS)
+
+    private fun completeCheckpoint() {
+        closingSummary = false
+        worker.removeCallbacks(checkpointDeadline)
+        analyzer?.let { activeAnalyzer ->
+            tripPrivacy.pendingSegmentEndNs?.let {
+                activeAnalyzer.finishEventsThrough(it, SystemClock.elapsedRealtimeNanos())
+            }
+            tripPrivacy.advance(activeAnalyzer.eventsResolvedThroughNs, activeAnalyzer.nextSegmentStartNs)
+        }
+        finishSummary()
+        if (analyzer != null) scheduleCheckpoint()
+    }
+
+    private fun finishSummary() {
+        runCatching { detectionWriter?.close() }
+        detectionWriter = null
+        summaryFile?.let { file ->
+            RecordingStore.finish(file)
+            RecordingSync.notifyPendingChanged()
+            RecordingSync.enqueueSummaries(this)
+        }
+        summaryFile = null
     }
 
     private fun buildNotification(): Notification {
@@ -410,5 +420,3 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
             .build()
     }
 }
-
-private fun File.bufferedWriter(): BufferedWriter = outputStream().bufferedWriter(Charsets.UTF_8)
