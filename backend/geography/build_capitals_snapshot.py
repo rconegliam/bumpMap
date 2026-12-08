@@ -70,7 +70,8 @@ def main():
     cities = {key: geom for key, level, _, _, geom in rows if level == "city"}
     print(f"{args.osm_pbf.name} sha256:{digest(args.osm_pbf)}", flush=True)
 
-    path = args.output_dir / f"v{args.version}-street-ways.csv.gz"
+    street_name = "brazil-street-ways-sizing.csv.gz" if args.all_roads else f"v{args.version}-street-ways.csv.gz"
+    path = args.output_dir / street_name
     with path.open("wb") as file:
         with gzip.GzipFile(filename="", fileobj=file, mode="wb", mtime=0) as compressed:
             with io.TextIOWrapper(compressed, encoding="utf-8", newline="") as output:
