@@ -16,9 +16,11 @@
     <string name="map_current_trip">Current trip · dashed line</string>
     <string name="map_live_segment">Current trip segment</string>
     <string name="map_shared_segment">Shared map segment</string>
-    <string name="map_my_location">My location</string>
-    <string name="map_follow_on">Following your location</string>
-    <string name="map_follow_off">Not following your location</string>
+    <string name="map_explore">Explore</string>
+    <string name="map_follow_gps">Follow GPS</string>
+    <string name="map_zoom_in">Zoom in</string>
+    <string name="map_zoom_out">Zoom out</string>
+    <string name="map_website_data">Website data</string>
     <string name="map_orientation">Map orientation</string>
     <string name="map_orientation_free">Free rotation</string>
     <string name="map_orientation_north">North up</string>

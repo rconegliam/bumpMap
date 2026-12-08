@@ -5,7 +5,9 @@ internal enum class MapFollowMode {
 
     val isFollowing: Boolean get() = this == FOLLOWING
 
-    fun toggle(): MapFollowMode = if (isFollowing) FREE else FOLLOWING
+    fun explore(): MapFollowMode = FREE
+
+    fun followGps(): MapFollowMode = FOLLOWING
 
     fun onRecordingStarted(): MapFollowMode = if (this == INITIAL) FOLLOWING else this
 }

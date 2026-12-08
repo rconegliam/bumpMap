@@ -18,9 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
@@ -73,7 +79,9 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import com.rconegliam.bumpmap.ui.currentLocale
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
@@ -124,6 +132,7 @@ internal fun MapScreen(
         mutableStateOf(MapOrientation.fromPreference(preferences.getString("orientation", null)))
     }
     var showLegend by remember(preferences) { mutableStateOf(preferences.getBoolean("show_legend", true)) }
+    var showShared by remember(preferences) { mutableStateOf(preferences.getBoolean("show_shared", true)) }
     val mapView = remember { MapView(context) }
     MapLifecycle(mapView)
     val recorderStatus by RecorderState.status.collectAsStateWithLifecycle()
@@ -133,22 +142,25 @@ internal fun MapScreen(
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
-    var pilotViewport by remember { mutableStateOf<PilotViewport?>(null) }
-    var unavailable by remember { mutableStateOf(false) }
+    var pilotViewport by remember(showShared) { mutableStateOf<PilotViewport?>(null) }
+    var unavailable by remember(showShared) { mutableStateOf(false) }
     val viewport = remember { MutableStateFlow<String?>(null) }
+    val bbox by viewport.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(MapFilter.ALL) }
     var speedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val showSpeed = speedPreference ?: isRecording
     var selection by remember(isRecording) { mutableStateOf<RoadSelection?>(null) }
     val tapRadius = with(LocalDensity.current) { 12.dp.toPx() }
-    val features = remember(pilotViewport) {
+    val features = remember(pilotViewport, showShared, bbox != null) {
+        if (!showShared || bbox == null) return@remember emptyList()
         pilotViewport?.features.orEmpty().distinctBy { it.id() }.onEach { feature ->
             RoadMapMetrics.from(feature)?.let { feature.addStringProperty(MAP_QUALITY, it.quality.code) }
         }
     }
 
     // Shared road observations are fetched separately from the current trip.
-    LaunchedEffect(viewport) {
+    LaunchedEffect(viewport, showShared) {
+        if (!showShared) return@LaunchedEffect
         viewport.combine(RecordingSync.publishedVersion) { bbox, _ -> bbox }
             .conflate()
             .collect { bbox ->
@@ -176,23 +188,28 @@ internal fun MapScreen(
             else FeatureCollection.fromFeatures(emptyArray<Feature>())
         style.getSourceAs<GeoJsonSource>(DetectionLayers.LIVE.source)?.setGeoJson(geoJson)
     }
-    LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
-        loadedStyle?.applyFilters(filter, showSpeed, isRecording)
+    LaunchedEffect(loadedStyle, filter, showSpeed, isRecording, showShared) {
+        loadedStyle?.applyFilters(filter, showSpeed, isRecording, showShared)
     }
-    DisposableEffect(map, tapRadius, isRecording) {
+    LaunchedEffect(map, loadedStyle, mapSize) {
+        if (loadedStyle != null && mapSize != IntSize.Zero) viewport.value = map?.viewportBbox()
+    }
+    DisposableEffect(map, loadedStyle) {
         val currentMap = map ?: return@DisposableEffect onDispose {}
+        if (loadedStyle == null) return@DisposableEffect onDispose {}
         val idleListener = MapLibreMap.OnCameraIdleListener { viewport.value = currentMap.viewportBbox() }
+        currentMap.addOnCameraIdleListener(idleListener)
+        onDispose { currentMap.removeOnCameraIdleListener(idleListener) }
+    }
+    DisposableEffect(map, tapRadius, isRecording, showShared) {
+        val currentMap = map ?: return@DisposableEffect onDispose {}
         val clickListener = MapLibreMap.OnMapClickListener { position ->
             val pixel = currentMap.projection.toScreenLocation(position)
-            selection = currentMap.nearestRoad(pixel, tapRadius, isRecording)
+            selection = currentMap.nearestRoad(pixel, tapRadius, isRecording, showShared)
             selection != null
         }
         currentMap.addOnMapClickListener(clickListener)
-        currentMap.addOnCameraIdleListener(idleListener)
-        onDispose {
-            currentMap.removeOnMapClickListener(clickListener)
-            currentMap.removeOnCameraIdleListener(idleListener)
-        }
+        onDispose { currentMap.removeOnMapClickListener(clickListener) }
     }
 
     Box(modifier.fillMaxSize()) {
@@ -206,7 +223,6 @@ internal fun MapScreen(
                             localizeLabels(style, language)
                             DetectionLayers.entries.forEach { style.addDetectionLayers(it) }
                             loadedStyle = style
-                            viewport.value = readyMap.viewportBbox()
                         }
                         map = readyMap
                     }
@@ -214,42 +230,53 @@ internal fun MapScreen(
             },
         )
         val notice = when {
+            !showShared || loadedStyle == null || mapSize == IntSize.Zero -> null
+            bbox == null -> R.string.map_zoom_for_more
             unavailable -> R.string.map_unavailable
-            features.isEmpty() -> R.string.map_no_data
+            pilotViewport != null && features.isEmpty() -> R.string.map_no_data
             else -> null
         }
-        if (notice != null && !isRecording) {
-            Card(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = stringResource(notice),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(12.dp),
+        Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterChip(
+                selected = showShared,
+                onClick = {
+                    showShared = !showShared
+                    preferences.edit().putBoolean("show_shared", showShared).apply()
+                    if (!showShared && selection?.isLive == false) selection = null
+                },
+                label = { Text(stringResource(R.string.map_website_data)) },
+                colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+            if (notice != null && !isRecording) {
+                Card {
+                    Text(
+                        text = stringResource(notice),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+            if (features.isNotEmpty() || isRecording) {
+                MapControls(
+                    filter = filter,
+                    showSpeed = showSpeed,
+                    canZoomForMore = showShared && bbox != null && pilotViewport?.hasMore == true,
+                    isRecording = isRecording,
+                    showLegend = showLegend,
+                    onFilter = {
+                        filter = it
+                        selection = null
+                    },
+                    onShowSpeed = { speedPreference = !showSpeed },
+                    onToggleLegend = {
+                        showLegend = !showLegend
+                        preferences.edit().putBoolean("show_legend", showLegend).apply()
+                    },
                 )
             }
-        } else {
-            MapControls(
-                filter = filter,
-                showSpeed = showSpeed,
-                canZoomForMore = pilotViewport?.hasMore == true,
-                isRecording = isRecording,
-                showLegend = showLegend,
-                onFilter = {
-                    filter = it
-                    selection = null
-                },
-                onShowSpeed = { speedPreference = !showSpeed },
-                onToggleLegend = {
-                    showLegend = !showLegend
-                    preferences.edit().putBoolean("show_legend", showLegend).apply()
-                },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
-            )
         }
         Column(
             modifier = Modifier.align(Alignment.BottomEnd).padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
@@ -285,15 +312,26 @@ internal fun MapScreen(
                     }
                 }
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MapOrientationButton(orientation) {
                     orientation = it
                     preferences.edit().putString("orientation", it.key).apply()
                 }
-                MapLocationButton(
+                SmallFloatingActionButton(onClick = { map?.stepZoom(1) }) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.map_zoom_in))
+                }
+                SmallFloatingActionButton(onClick = { map?.stepZoom(-1) }) {
+                    Icon(painterResource(R.drawable.map_zoom_out), contentDescription = stringResource(R.string.map_zoom_out))
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapModeControls(
                     map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio,
                     orientation, followMode, onFollowModeChange,
                 )
@@ -303,11 +341,31 @@ internal fun MapScreen(
     }
 }
 
-private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float, isRecording: Boolean): RoadSelection? {
+private fun MapLibreMap.stepZoom(step: Int) {
+    val zoom = (cameraPosition.zoom + step).coerceIn(minZoomLevel, maxZoomLevel)
+    val component = locationComponent
+    if (component.isLocationComponentActivated && component.isLocationComponentEnabled &&
+        (component.cameraMode == CameraMode.TRACKING || component.cameraMode == CameraMode.TRACKING_GPS)
+    ) {
+        component.zoomWhileTracking(zoom)
+    } else {
+        animateCamera(CameraUpdateFactory.zoomTo(zoom))
+    }
+}
+
+private fun MapLibreMap.nearestRoad(
+    pixel: PointF,
+    radius: Float,
+    isRecording: Boolean,
+    showShared: Boolean,
+): RoadSelection? {
+    val layers = buildList {
+        if (isRecording) add(DetectionLayers.LIVE.segments)
+        if (showShared) add(DetectionLayers.SHARED.segments)
+    }
+    if (layers.isEmpty()) return null
     val area = RectF(pixel.x - radius, pixel.y - radius, pixel.x + radius, pixel.y + radius)
-    val candidates = if (isRecording) {
-        queryRenderedFeatures(area, DetectionLayers.LIVE.segments, DetectionLayers.SHARED.segments)
-    } else queryRenderedFeatures(area, DetectionLayers.SHARED.segments)
+    val candidates = queryRenderedFeatures(area, *layers.toTypedArray())
     return nearestRoad(candidates, radius.toDouble()) { line ->
         val points = line.coordinates().map { projection.toScreenLocation(LatLng(it.latitude(), it.longitude())) }
         points.zipWithNext { a, b ->
@@ -321,14 +379,7 @@ private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float, isRecording: B
 
 private fun MapLibreMap.viewportBbox(): String? {
     val bounds = projection.visibleRegion.latLngBounds
-    val west = bounds.longitudeWest
-    val east = bounds.longitudeEast
-    val south = bounds.latitudeSouth
-    val north = bounds.latitudeNorth
-    if (west !in -180.0..180.0 || east !in -180.0..180.0 ||
-        east - west !in 0.000001..1.0 || north - south !in 0.000001..1.0
-    ) return null
-    return "$west,$south,$east,$north"
+    return sharedViewportBbox(bounds.longitudeWest, bounds.latitudeSouth, bounds.longitudeEast, bounds.latitudeNorth)
 }
 
 @Composable
@@ -489,7 +540,7 @@ internal fun obstacleCircleSize(defaultSize: Float): Expression =
         Expression.stop(EventType.POTHOLE.code, defaultSize / 2),
     )
 
-private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecording: Boolean) {
+private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecording: Boolean, showShared: Boolean) {
     val segments = Expression.eq(Expression.get("kind"), Expression.literal("segment"))
     val events = Expression.eq(Expression.get("kind"), Expression.literal("event"))
     val segmentFilter = filter.count?.let {
@@ -500,14 +551,22 @@ private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecordin
     } ?: events
     DetectionLayers.entries.forEach { layers ->
         val lines = if (layers == DetectionLayers.SHARED) segmentFilter else segments
-        getLayerAs<LineLayer>(layers.segments)?.setFilter(lines)
-        getLayerAs<CircleLayer>(layers.events)?.setFilter(eventFilter)
+        val visible = layers == DetectionLayers.LIVE || showShared
+        val visibility = PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE)
+        getLayerAs<LineLayer>(layers.segments)?.apply {
+            setFilter(lines)
+            setProperties(visibility)
+        }
+        getLayerAs<CircleLayer>(layers.events)?.apply {
+            setFilter(eventFilter)
+            setProperties(visibility)
+        }
         getLayerAs<SymbolLayer>(layers.speed)?.apply {
             setFilter(if (layers == DetectionLayers.LIVE) {
                 Expression.eq(Expression.get("kind"), Expression.literal("speed"))
             } else lines)
-            val visible = showSpeed && (layers == DetectionLayers.LIVE) == isRecording
-            setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
+            val showLabels = visible && showSpeed && (layers == DetectionLayers.LIVE) == isRecording
+            setProperties(PropertyFactory.visibility(if (showLabels) Property.VISIBLE else Property.NONE))
         }
     }
 }
