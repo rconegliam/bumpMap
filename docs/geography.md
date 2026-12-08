@@ -1,4 +1,4 @@
-# Offline geography pilot
+# Offline geography
 
 The backend packages a frozen PostGIS lookup dataset. Flyway creates the
 tables and indexes in V5 and imports the bundled gzip snapshots in V6.
@@ -8,7 +8,45 @@ the existing PostGIS connection variables. No additional service, startup
 download, API key or observation-time geocoding is needed. Flyway applies
 V6 once per database; its transaction and ID-based upserts allow safe replay.
 
-## Coverage and attribution
+## Capital-city expansion (V16)
+
+V16 adds the 26 Brazilian capitals not in V6 and their 26 federative
+units, including Brasília and the Distrito Federal. It retains São Paulo
+and Barueri and skips any road or area whose ID already exists. It
+does not alter observations or rematch previously unmatched trips.
+
+| V16 input | Rows | Compressed bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| `v16-admin-areas.csv.gz` | 52 | 397,504 | `5d90a9663f3ee19e6a1c8f71adc547f3e63a933adb0e0142885ca4efd0bf0004` |
+| `v16-street-ways.csv.gz` | 385,308 | 22,827,180 | `588f2335c9148533cb967bac9d267cea3af1b7f863fa36a8791ccb7bf430908c` |
+
+- Boundaries: the IBGE v3 state and municipality endpoints at
+  `qualidade=maxima`, retrieved 2026-12-08. The IDs, names and hierarchy
+  are defined in `backend/geography/build_capitals_snapshot.py`.
+- Roads: [Geofabrik Brazil extract 2026-12-07](https://download.geofabrik.de/south-america/brazil/brazil-261207.osm.pbf)
+  (2,112,031,540 bytes; replication sequence 4997, timestamp
+  `2026-12-07T21:21:35Z`). The build uses the V6 road filters,
+  retains whole ways intersecting a target municipality, and stores
+  each selected OSM way ID once. Attribution and licensing below apply
+  to both versions.
+- The exact input digests are in `backend/geography/v16-source-sha256.txt`.
+  For a reproducible rebuild, use input files matching that manifest.
+  IBGE's URLs are mutable; a boundary refresh requires a new snapshot
+  version if the source bytes change.
+
+Run from the repository root with the geography requirements installed
+as shown below. Put the verified raw inputs in a separate cache directory:
+
+```sh
+repo="$PWD"
+cache="$HOME/bumpmap-geography-v16"
+(cd "$cache" && sha256sum -c "$repo/backend/geography/v16-source-sha256.txt")
+python backend/geography/build_capitals_snapshot.py \
+  --cache-dir "$cache" --osm-pbf "$cache/brazil-261207.osm.pbf" \
+  --version 16 --output-dir backend/src/main/resources/geography
+```
+
+## Original pilot coverage and attribution
 
 | Table | Coverage | Rows | Compressed snapshot size |
 | --- | --- | ---: | ---: |
