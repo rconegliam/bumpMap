@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -119,6 +121,7 @@ private enum class MapFilter(val label: Int, val event: EventType?, val count: S
     BUMPS(R.string.map_filter_bumps, EventType.SPEED_BUMP, SPEED_BUMP_COUNT),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MapScreen(
     followMode: MapFollowMode,
@@ -327,9 +330,9 @@ internal fun MapScreen(
                     Icon(painterResource(R.drawable.map_zoom_out), contentDescription = stringResource(R.string.map_zoom_out))
                 }
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MapModeControls(
                     map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio,
