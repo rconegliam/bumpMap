@@ -12,6 +12,19 @@ class SummaryObservationsTest {
     private val summaries = SummaryObservations { block.add(it) }
 
     @Test
+    fun aFastPotholeDoesNotCountOnAnOtherwiseEligibleSegment() {
+        summaries.addSegment(segment(100L, 200L))
+        summaries.addEvent(RoadEvent(EventType.POTHOLE, 150L, point, 200.01 / 3.6, 6.0))
+        summaries.addEvent(RoadEvent(EventType.POTHOLE, 160L, point, 200.0 / 3.6, 6.0))
+        summaries.advance(eventsResolvedThroughNs = 200L, nextSegmentStartNs = 200L)
+
+        assertEquals(1, obstacleCount(POTHOLE_COUNT))
+        assertEquals(listOf(200.01, 200.0), mapFeatures(block.asSequence(), recordingId)
+            .filterNot { it.geometry() is LineString }
+            .map { it.getNumberProperty("speed_kmh").toDouble() })
+    }
+
+    @Test
     fun eventUploadedInPreviousBlockStillCountsOnTheNextSegment() {
         summaries.addEvent(RoadEvent(EventType.POTHOLE, 250L, point, 8.0, 6.0))
         summaries.addSegment(segment(100L, 200L))

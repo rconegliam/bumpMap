@@ -48,6 +48,21 @@ class RoadMapMetricsTest {
     }
 
     @Test
+    fun archiveFallbackCountsOnlyEventsWithinThePublicSpeedLimit() {
+        val start = GeoPoint(-23.53, -46.76)
+        val end = start.copy(lon = -46.7597)
+        val lines = sequenceOf(
+            segment(start, end, 30.0, 100, 200),
+            event(start, EventType.POTHOLE, 150, speedKmh = 200.01),
+            event(start, EventType.POTHOLE, 160, speedKmh = 200.0),
+        )
+        val features = mapFeatures(lines, UUID.randomUUID())
+
+        assertEquals(3, features.size)
+        assertEquals(1, features.mapNotNull(RoadMapMetrics::from).single().potholes)
+    }
+
+    @Test
     fun potholesAddPointsButSpeedAndSpeedBumpsDoNot() {
         val best = RoadMapMetrics(60.0, 100, 0, 0)
         val slow = best.copy(meanSpeedKmh = 20.0)
@@ -156,6 +171,6 @@ class RoadMapMetricsTest {
             listOf(start, end), 30.0, speedKmh / 3.6, 0.0, 0.0, 100, RoadQuality.GOOD, startNs, endNs,
         ))
 
-    private fun event(position: GeoPoint, type: EventType, timeNs: Long = 1) =
-        GeoJson.feature(RoadEvent(type, timeNs, position, 8.0, 5.0))
+    private fun event(position: GeoPoint, type: EventType, timeNs: Long = 1, speedKmh: Double = 8.0 * 3.6) =
+        GeoJson.feature(RoadEvent(type, timeNs, position, speedKmh / 3.6, 5.0))
 }
