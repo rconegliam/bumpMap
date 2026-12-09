@@ -7,6 +7,7 @@ import org.flywaydb.core.api.migration.Context
 import org.postgresql.ds.PGSimpleDataSource
 import java.sql.Connection
 import java.util.UUID
+import java.util.zip.GZIPInputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -70,30 +71,93 @@ class GeographyMigrationTest {
     }
 
     @Test
-    fun loadsValidPilotDataAndMatchesSyntheticObservationPoints() {
+    fun loadsValidGeographyAndMatchesSyntheticObservationPoints() {
         databasePool(System.getenv()).use { pool ->
             migrate(pool)
             pool.connection.use { connection ->
-                assertEquals(
-                    listOf("BR", "BR-SP", "BR-SP-3505708", "BR-SP-3550308"),
-                    connection.createStatement().use { sql ->
-                        sql.executeQuery("SELECT id FROM map_admin_areas ORDER BY id").use { rows ->
-                            buildList { while (rows.next()) add(rows.getString(1)) }
-                        }
+                connection.createStatement().use { sql ->
+                    sql.executeQuery("""
+                        SELECT parent.level, count(*)
+                        FROM map_admin_areas area
+                        JOIN map_admin_areas parent ON parent.id = area.parent_id
+                        GROUP BY parent.level
+                    """.trimIndent()).use { rows ->
+                        assertEquals(mapOf("country" to 27, "state" to 28),
+                            buildMap { while (rows.next()) put(rows.getString(1), rows.getInt(2)) })
                     }
-                )
+                    sql.executeQuery("""
+                        SELECT city.id FROM map_admin_areas city
+                        WHERE city.level = 'city' AND NOT EXISTS (
+                            SELECT 1 FROM map_street_ways way WHERE ST_Intersects(city.geom, way.geom)
+                        )
+                    """.trimIndent()).use { rows ->
+                        assertTrue(!rows.next(), "Every loaded municipality must intersect a road")
+                    }
+                }
                 assertEquals("BR-SP-3505708", adminArea(connection, -46.876, -23.511))
                 assertEquals("BR-SP-3550308", adminArea(connection, -46.634, -23.550))
                 assertEquals("BR-SP", adminArea(connection, -47.061, -22.906))
-                assertEquals("BR", adminArea(connection, -43.94, -19.92))
+                assertEquals("BR-MG-3106200", adminArea(connection, -43.94, -19.92))
+                assertEquals("BR-RJ-3304557", adminArea(connection, -43.175, -22.914))
+                assertEquals("BR-DF-5300108", adminArea(connection, -47.8825, -15.7942))
                 assertNull(adminArea(connection, -58.382, -34.604))
 
                 assertNotNull(nearbyWay(connection, -46.876, -23.511), "Barueri")
                 assertNotNull(nearbyWay(connection, -46.634, -23.550), "São Paulo")
-                assertNull(nearbyWay(connection, -47.061, -22.906), "Campinas is outside pilot road coverage")
+                assertNotNull(nearbyWay(connection, -43.175, -22.914), "Rio de Janeiro")
+                assertNull(nearbyWay(connection, -47.061, -22.906), "Campinas is outside loaded road coverage")
 
-                assertEquals(4, allValid(connection, "map_admin_areas", "MULTIPOLYGON"))
-                assertEquals(99_324, allValid(connection, "map_street_ways", "LINESTRING"))
+                assertEquals(56, allValid(connection, "map_admin_areas", "MULTIPOLYGON"))
+                assertTrue(allValid(connection, "map_street_ways", "LINESTRING") > 99_324)
+            }
+        }
+    }
+
+    @Test
+    fun expandingFromV15DoesNotOverwriteExistingWayIds() {
+        databasePool(System.getenv()).use { pool ->
+            migrate(pool)
+            val schema = "capitals_upgrade_" + UUID.randomUUID().toString().replace("-", "")
+            val original = pool.dataSource as PGSimpleDataSource
+            val database = PGSimpleDataSource().apply {
+                setURL(original.getURL())
+                user = original.user
+                password = original.password
+                currentSchema = "$schema,public"
+            }
+            fun flyway() = Flyway.configure().dataSource(database).defaultSchema(schema)
+            val existingId = GZIPInputStream(checkNotNull(javaClass.getResourceAsStream(
+                "/geography/v16-street-ways.csv.gz"
+            ))).bufferedReader().use { it.readLine().substringBefore(',') }
+            try {
+                flyway().target("15").load().migrate()
+                database.connection.use { connection ->
+                    connection.prepareStatement("""
+                        INSERT INTO map_street_ways (id, name, geom)
+                        VALUES (?, 'Existing way', ST_GeomFromText('LINESTRING(0 0, 1 1)', 4326))
+                        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, geom = EXCLUDED.geom
+                    """.trimIndent()).use { sql ->
+                        sql.setString(1, existingId)
+                        assertEquals(1, sql.executeUpdate())
+                    }
+                }
+                flyway().target("16").load().migrate()
+                database.connection.use { connection ->
+                    connection.prepareStatement(
+                        "SELECT name, ST_AsText(geom) FROM map_street_ways WHERE id = ?"
+                    ).use { sql ->
+                        sql.setString(1, existingId)
+                        sql.executeQuery().use { rows ->
+                            assertTrue(rows.next())
+                            assertEquals("Existing way", rows.getString(1))
+                            assertEquals("LINESTRING(0 0,1 1)", rows.getString(2))
+                        }
+                    }
+                }
+            } finally {
+                pool.connection.use { connection ->
+                    connection.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") }
+                }
             }
         }
     }

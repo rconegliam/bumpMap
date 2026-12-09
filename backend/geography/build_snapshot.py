@@ -44,9 +44,9 @@ def digest(path):
     return checksum.hexdigest()
 
 
-def load_areas(cache):
+def load_areas(cache, areas=AREAS):
     rows = []
-    for area_id, level, name, parent, endpoint, code in AREAS:
+    for area_id, level, name, parent, endpoint, code in areas:
         url = f"{IBGE}/{endpoint}/{code}?formato=application%2Fvnd.geo%2Bjson&qualidade=maxima"
         path = fetch(url, cache / f"{code}.geojson")
         print(f"{path.name} sha256:{digest(path)}")
@@ -95,16 +95,19 @@ class NamedWays(osmium.SimpleHandler):
             key for key, (xmin, ymin, xmax, ymax) in self.bounds.items()
             if east >= xmin and west <= xmax and north >= ymin and south <= ymax
         ]
-        if not candidates:
+        if self.cities and not candidates:
             return
         geom = LineString(points)
         if not geom.is_valid:
             return
         matches = [key for key in candidates if self.cities[key].intersects(geom)]
-        if matches:
+        if matches or not self.cities:
             for key in matches:
                 self.counts[key] += 1
-            self.rows.append((way.id, name, geom))
+            self.add_row(way.id, name, geom)
+
+    def add_row(self, way_id, name, geom):
+        self.rows.append((way_id, name, geom))
 
 
 def ewkt(geom):
