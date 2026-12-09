@@ -166,7 +166,7 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
         WITH $scopedAreas matched AS (
             SELECT area.id AS area_id, $streetName AS street_name,
                    ST_Length(observation.geometry::geography) AS length_metres,
-                   LEAST((props.value->>'speed_kmh')::double precision, 300) AS speed_kmh,
+                   (props.value->>'speed_kmh')::double precision AS speed_kmh,
                    (props.value->>'roughness')::double precision AS roughness,
                    (props.value->>'score')::integer AS score,
                    (props.value->>'potholes')::integer AS potholes,
@@ -188,6 +188,7 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
             $streetMatch
             WHERE props.value->>'kind' = 'segment'
               AND props.value->>'recording_id' IS NOT NULL
+              AND bumpmap_allows_public_observation(props.value)
               AND props.value->>'potholes' IS NOT NULL
               AND props.value->>'speed_bumps' IS NOT NULL
               AND (props.value->>'roughness' IS NOT NULL OR props.value->>'score' IS NOT NULL)
