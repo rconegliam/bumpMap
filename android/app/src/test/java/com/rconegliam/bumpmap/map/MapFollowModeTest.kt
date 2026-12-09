@@ -7,12 +7,12 @@ import org.junit.Test
 
 class MapFollowModeTest {
     @Test
-    fun buttonTogglesFollowingOnAndOff() {
-        val following = MapFollowMode.INITIAL.toggle()
+    fun controlsExplicitlyChooseExploreOrFollow() {
+        val following = MapFollowMode.INITIAL.followGps()
         assertTrue(following.isFollowing)
-        val free = following.toggle()
+        val free = following.explore()
         assertFalse(free.isFollowing)
-        assertEquals(following, free.toggle())
+        assertEquals(following, free.followGps())
     }
 
     @Test
@@ -20,7 +20,14 @@ class MapFollowModeTest {
         val following = MapFollowMode.INITIAL.onRecordingStarted()
         assertTrue(following.isFollowing)
         assertEquals(following, following.onRecordingStarted())
-        val free = following.toggle()
+        val free = following.explore()
+        assertEquals(free, free.onRecordingStarted())
+    }
+
+    @Test
+    fun exploringBeforeRecordingAlsoDisablesAutoFollow() {
+        val free = MapFollowMode.INITIAL.explore()
+        assertEquals(MapFollowMode.FREE, free)
         assertEquals(free, free.onRecordingStarted())
     }
 }
