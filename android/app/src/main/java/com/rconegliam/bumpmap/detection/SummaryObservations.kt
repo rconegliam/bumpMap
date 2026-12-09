@@ -15,7 +15,7 @@ internal class SummaryObservations(private val write: (String) -> Unit) {
     }
 
     fun addEvent(event: RoadEvent) {
-        events.add(event)
+        if (GeoJson.speedKmh(event.speedMps) <= MAX_PUBLIC_SPEED_KMH) events.add(event)
         write(GeoJson.feature(event))
     }
 

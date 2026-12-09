@@ -53,6 +53,7 @@ private val municipalSql = """
          AND ST_Covers(city.geom, CASE WHEN ST_GeometryType(observation.geometry) = 'ST_LineString'
                 THEN ST_LineInterpolatePoint(observation.geometry, 0.5) ELSE observation.geometry END)
         WHERE observation.feature->'properties'->>'recording_id' IS NOT NULL
+          AND bumpmap_allows_public_observation(observation.feature->'properties')
     ), samples AS MATERIALIZED (
         SELECT sample.*, CASE WHEN sample.penalty IS NOT NULL
                THEN ST_Covers(city.geom, measurement.geometry) END AS fully_in_city

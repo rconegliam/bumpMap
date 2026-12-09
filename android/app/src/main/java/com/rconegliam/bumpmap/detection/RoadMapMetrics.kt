@@ -94,6 +94,7 @@ private fun mapPavementScore(feature: Feature): Int? {
 }
 
 private const val NEARBY_SEGMENTS = 8
+internal const val MAX_PUBLIC_SPEED_KMH = 200.0
 
 internal fun archiveRecordingId(installationId: String, baseName: String): UUID =
     UUID.nameUUIDFromBytes("$installationId/$baseName".encodeToByteArray())
@@ -134,6 +135,7 @@ internal fun mapFeatures(
 
     for ((index, feature) in features) {
         val point = feature.geometry() as? Point ?: continue
+        if (feature.getNumberProperty("speed_kmh")?.toDouble()?.let { it > MAX_PUBLIC_SPEED_KMH } == true) continue
         val type = feature.getStringProperty("type")
         if (type != EventType.POTHOLE.code && type != EventType.SPEED_BUMP.code) continue
         val insertion = segments.binarySearchBy(index) { it.index }.let { -it - 1 }

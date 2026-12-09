@@ -20,6 +20,12 @@ class RoadAnalyzer(
     private var speedMps = Double.NaN
     private var bearingDeg = Double.NaN
     private var stoppedAt: GeoPoint? = null
+    private var lastReliableFix: GeoPoint? = null
+    private var lastReliableFixNs = 0L
+    private var highSpeedSinceNs: Long? = null
+    private val pendingMeasurements = ArrayList<() -> Unit>()
+    internal var measurementPaused = false
+        private set
 
     private val segmentPoints = ArrayList<GeoPoint>()
     private var segmentStartNs = 0L
@@ -49,6 +55,17 @@ class RoadAnalyzer(
         get() = if (segmentPoints.isEmpty()) lastFixNs else segmentStartNs
 
     fun onVertical(tNs: Long, verticalAcc: Double) {
+        if (measurementPaused) return
+        if (highSpeedSinceNs != null) {
+            if (tNs - lastReliableFixNs <= config.maxFixGapNs) {
+                pendingMeasurements.add { measureVertical(tNs, verticalAcc) }
+            }
+        } else {
+            measureVertical(tNs, verticalAcc)
+        }
+    }
+
+    private fun measureVertical(tNs: Long, verticalAcc: Double) {
         val dtNs = if (lastSampleNs == Long.MIN_VALUE) 0L else (tNs - lastSampleNs).coerceIn(0L, MAX_SAMPLE_GAP_NS)
         lastSampleNs = tNs
         val dtS = dtNs / 1e9
@@ -63,12 +80,65 @@ class RoadAnalyzer(
 
     /** Pass NaN for values the fix does not have. */
     fun onLocation(tNs: Long, lat: Double, lon: Double, speedMps: Double, bearingDeg: Double, accuracyM: Double) {
+        val point = GeoPoint(lat, lon)
+        val reliable = accuracyM in 0.0..config.maxAccuracyM
+        val gapNs = tNs - lastReliableFixNs
+        val previous = lastReliableFix?.takeIf { reliable && gapNs in 1..config.maxFixGapNs }
+        val impliedSpeed = previous?.let { Geo.distanceM(it, point) / (gapNs / 1e9) }
+        lastReliableFix = point.takeIf { reliable }
+        lastReliableFixNs = tNs
+        val fast = reliable && ((speedMps.isFinite() && speedMps > HIGH_SPEED_MPS) ||
+            (impliedSpeed != null && impliedSpeed > HIGH_SPEED_MPS))
+        val slow = reliable && !fast && (speedMps.isFinite() || impliedSpeed != null)
+
+        if (measurementPaused) {
+            if (!slow) return
+            measurementPaused = false
+        }
+
+        if (highSpeedSinceNs != null && previous == null) {
+            clearPendingMeasurements()
+            breakMeasurement()
+        }
+        if (fast) {
+            val since = highSpeedSinceNs ?: tNs.also { highSpeedSinceNs = it }
+            if (tNs - since >= HIGH_SPEED_DURATION_NS) {
+                clearPendingMeasurements()
+                breakMeasurement()
+                measurementPaused = true
+            } else {
+                pendingMeasurements.add { measureLocation(tNs, point, speedMps, bearingDeg, accuracyM) }
+            }
+            return
+        }
+        pendingMeasurements.forEach { it() }
+        clearPendingMeasurements()
+        measureLocation(tNs, point, speedMps, bearingDeg, accuracyM)
+    }
+
+    private fun clearPendingMeasurements() {
+        pendingMeasurements.clear()
+        highSpeedSinceNs = null
+    }
+
+    private fun breakMeasurement() {
+        endSegment()
+        lastFix = null
+        speedMps = Double.NaN
+        stoppedAt = null
+        eventCandidate = null
+        lastSampleNs = Long.MIN_VALUE
+        lowPass = 0.0
+        intervalSumSquares = 0.0
+        intervalSamples = 0
+    }
+
+    private fun measureLocation(tNs: Long, point: GeoPoint, speedMps: Double, bearingDeg: Double, accuracyM: Double) {
         val sumSquares = intervalSumSquares
         val samples = intervalSamples
         intervalSumSquares = 0.0
         intervalSamples = 0
-        val point = GeoPoint(lat, lon)
-        if (accuracyM.isNaN() || accuracyM > config.maxAccuracyM) {
+        if (accuracyM !in 0.0..config.maxAccuracyM) {
             lastFix = null
             this.speedMps = Double.NaN
             stoppedAt = null
@@ -237,5 +307,7 @@ class RoadAnalyzer(
 
     private companion object {
         const val MAX_SAMPLE_GAP_NS = 100_000_000L
+        const val HIGH_SPEED_MPS = 160 / 3.6
+        const val HIGH_SPEED_DURATION_NS = 5_000_000_000L
     }
 }

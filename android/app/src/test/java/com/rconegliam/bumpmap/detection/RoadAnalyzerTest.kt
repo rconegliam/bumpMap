@@ -2,6 +2,7 @@ package com.rconegliam.bumpmap.detection
 
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -43,6 +44,65 @@ class RoadAnalyzerTest {
     }
 
     private fun noise(amplitude: Double) = { t: Double -> amplitude * sin(2 * PI * 13 * t) }
+
+    @Test
+    fun speedAtTheLimitAndBriefExcursionsStillProduceMeasurements() {
+        drive(36.0, 8.0, reportedSpeedKmh = 160.0) { 0.4 }
+        analyzer.flushSegment()
+        assertFalse(analyzer.measurementPaused)
+        assertTrue(segments.isNotEmpty())
+        val count = segments.size
+
+        drive(36.0, 5.0, reportedSpeedKmh = 161.0) { 0.4 }
+        assertFalse(analyzer.measurementPaused)
+        assertEquals(count, segments.size)
+        drive(36.0, 1.0) { 0.4 }
+        analyzer.flushSegment()
+        assertTrue(segments.size > count)
+    }
+
+    @Test
+    fun confirmedGpsSpeedDiscardsSegmentsAndEventsAndBreaksTheTrace() {
+        drive(36.0, 4.0) { 0.4 }
+        val lastRoadFix = tNs
+        drive(250.0, 5.0, reportedSpeedKmh = 250.0) { t -> if (t in 1.10..1.13) 12.0 else 0.2 }
+        assertFalse(analyzer.measurementPaused)
+        analyzer.flushSegment()
+        val beforePause = segments.size
+        assertTrue(segments.all { it.endNs!! <= lastRoadFix })
+
+        drive(250.0, 1.0) { 0.4 }
+        assertTrue(analyzer.measurementPaused)
+        drive(250.0, 3.0) { 0.4 }
+        assertEquals(beforePause, segments.size)
+        assertTrue(events.isEmpty())
+
+        drive(36.0, 2.0, accuracyM = 50.0) { 0.4 }
+        assertTrue(analyzer.measurementPaused)
+        drive(36.0, 1.0) { 0.4 }
+        val resumedAt = tNs
+        assertFalse(analyzer.measurementPaused)
+        drive(36.0, 3.0) { 0.4 }
+        analyzer.flushSegment()
+        assertTrue(segments.drop(beforePause).isNotEmpty())
+        assertEquals(resumedAt, segments[beforePause].startNs)
+        assertTrue(segments.drop(beforePause).all { it.speedMps < 11 && it.lengthM <= 30.001 })
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun impliedSpeedAlsoRequiresFiveSecondsOfReliableFixes() {
+        drive(250.0, 8.0, accuracyM = 55.0, reportedSpeedKmh = 250.0) { 0.4 }
+        assertFalse(analyzer.measurementPaused)
+        drive(250.0, 5.0, reportedSpeedKmh = 36.0) { 0.4 }
+        assertFalse(analyzer.measurementPaused)
+        drive(250.0, 1.0, accuracyM = 55.0, reportedSpeedKmh = 36.0) { 0.4 }
+        drive(250.0, 6.0, reportedSpeedKmh = 36.0) { 0.4 }
+        assertFalse(analyzer.measurementPaused)
+        drive(250.0, 1.0, reportedSpeedKmh = 36.0) { 0.4 }
+        assertTrue(analyzer.measurementPaused)
+        assertTrue(segments.isEmpty())
+    }
 
     @Test
     fun flushesMeasuredTailAndContinuesFromTheLastPoint() {
