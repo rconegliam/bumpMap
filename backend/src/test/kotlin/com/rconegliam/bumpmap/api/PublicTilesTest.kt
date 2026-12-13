@@ -73,6 +73,10 @@ class PublicTilesTest {
         assertEquals(listOf("BR-PA-1501402", "BR-PB-2501005"), index.search("BELEM", null, 5).map { it.id })
         assertEquals(listOf("BR-PB-2501005"), index.search("brejo bel", null, 5).map { it.id })
         assertEquals(listOf("BR-SP"), index.search("sp", "state", 5).map { it.id })
+        assertEquals(
+            listOf("BR-SP-3505708", "BR-SP-3550308", "BR-SP-3509502"),
+            index.search("SP", "city", 5).map { it.id },
+        )
         assertEquals(listOf("BR-SP-3505708", "BR-SP-3550308"), index.search("", "city", 5).map { it.id })
         assertEquals(1, index.search("", null, 1).size)
         assertEquals(listOf("BR-SP-3550308", "BR-SP-3505708"), index.measuredCities().map { it.id })

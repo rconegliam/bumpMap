@@ -9,6 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.rconegliam.bumpmap.BuildConfig
 import com.rconegliam.bumpmap.report.MunicipalReport
+import com.rconegliam.bumpmap.report.ReportCity
 import java.io.IOException
 import java.io.Reader
 import java.net.HttpURLConnection
@@ -19,6 +20,7 @@ private const val INSTALLATIONS = "/v1/installations"
 private const val OBSERVATIONS = "/v1/observations"
 private const val PUBLIC_MAP_OBSERVATIONS = "/v1/public/map/observations"
 private const val PUBLIC_MUNICIPAL_REPORT = "/v1/public/map/municipal"
+private const val PUBLIC_PLACES = "/v1/public/map/places"
 private const val MAX_VIEWPORT_PAGES = 4
 
 internal data class PilotViewport(val features: List<Feature>, val hasMore: Boolean)
@@ -113,6 +115,21 @@ internal object PilotMapApi {
             gson.fromJson(reader, MunicipalReport::class.java) ?: throw IOException("Empty municipal report")
         }
     }
+
+    fun searchMunicipalities(
+        query: String,
+        language: String,
+        baseUrl: String = BuildConfig.API_BASE_URL,
+    ): List<ReportCity> {
+        val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
+        val lang = if (language == "en") "en" else "pt"
+        return readPublic("$PUBLIC_PLACES?level=city&limit=30&lang=$lang&q=$encoded", baseUrl) { reader ->
+            gson.fromJson(reader, Municipalities::class.java)?.items
+                ?: throw IOException("Empty municipality search")
+        }
+    }
+
+    private data class Municipalities(val items: List<ReportCity>)
 
     private fun <T> readPublic(path: String, baseUrl: String, read: (Reader) -> T): T =
         connection(path, baseUrl = baseUrl).run {

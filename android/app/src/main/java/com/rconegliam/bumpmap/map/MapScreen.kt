@@ -92,6 +92,7 @@ import org.maplibre.geojson.FeatureCollection
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val VIEWPORT_REFRESH_DELAY_MS = 1_500L
 private const val COVERAGE_LAYER = "bumpmap-national-coverage"
+private const val COVERAGE_MAX_ZOOM = 9f
 
 private enum class DetectionLayers(val prefix: String) {
     SHARED("bumpmap"), LIVE("bumpmap-live");
@@ -176,6 +177,11 @@ internal fun MapScreen(
     }
     LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
         loadedStyle?.applyFilters(filter, showSpeed, isRecording)
+    }
+    LaunchedEffect(loadedStyle, bbox) {
+        loadedStyle?.getLayerAs<CircleLayer>(COVERAGE_LAYER)?.setProperties(
+            PropertyFactory.visibility(if (bbox == null) Property.VISIBLE else Property.NONE),
+        )
     }
     LaunchedEffect(map) {
         val currentMap = map ?: return@LaunchedEffect
@@ -340,6 +346,7 @@ private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float, isRecording: B
 }
 
 private fun MapLibreMap.viewportBbox(): String? {
+    if (cameraPosition.zoom < COVERAGE_MAX_ZOOM + 1) return null
     val bounds = projection.visibleRegion.latLngBounds
     val west = bounds.longitudeWest
     val east = bounds.longitudeEast
@@ -437,7 +444,7 @@ private fun LegendRow(color: ComposeColor, label: String, isLine: Boolean) {
 
 private fun Style.addNationalCoverageLayer() {
     val tiles = TileSet("3.0.0", "${BuildConfig.API_BASE_URL}/v1/public/map/tiles/{z}/{x}/{y}.mvt").apply {
-        maxZoom = 9f
+        maxZoom = COVERAGE_MAX_ZOOM
     }
     addSource(VectorSource(COVERAGE_LAYER, tiles))
     addLayer(
@@ -448,7 +455,7 @@ private fun Style.addNationalCoverageLayer() {
                 PropertyFactory.circleRadius(5f),
                 PropertyFactory.circleStrokeWidth(1f),
                 PropertyFactory.circleStrokeColor(Color.WHITE),
-            ).apply { maxZoom = 10f },
+            ),
     )
 }
 

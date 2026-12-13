@@ -59,6 +59,7 @@ import java.time.format.FormatStyle
 import java.time.format.DateTimeParseException
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -211,18 +212,35 @@ private fun ReportHeading(text: String) {
 @Composable
 private fun CityPicker(city: ReportCity, cities: List<ReportCity>, onCitySelected: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    OutlinedButton(onClick = { expanded = true }, enabled = cities.size > 1) {
+    OutlinedButton(onClick = { expanded = true }) {
         Text(stringResource(R.string.report_municipality, city.displayName()))
     }
     if (!expanded) return
 
     var query by rememberSaveable { mutableStateOf("") }
+    val search = query.trim()
+    val language = currentLocale().language
+    var remoteMatches by remember(search, language) { mutableStateOf<List<ReportCity>?>(null) }
+    var searching by remember(search, language) { mutableStateOf(search.length >= 2) }
+    LaunchedEffect(search, language) {
+        if (search.length < 2) return@LaunchedEffect
+        delay(300)
+        try {
+            remoteMatches = withContext(Dispatchers.IO) { PilotMapApi.searchMunicipalities(search, language) }
+        } catch (_: IOException) {
+            // Older servers and offline devices can still search the loaded reports.
+        } catch (_: JsonParseException) {
+            // Use the loaded reports if the place response cannot be decoded.
+        } finally {
+            searching = false
+        }
+    }
     val options = remember(cities) {
         cities.map { option -> option to "${option.displayName()} ${option.id}".searchText() }
     }
     val matches = remember(options, query) {
         val words = query.searchText().split(Regex("\\s+")).filter(String::isNotEmpty)
-        options.filter { (_, searchLabel) -> words.all { it in searchLabel } }
+        options.filter { (_, searchLabel) -> words.all { it in searchLabel } }.map { it.first }
     }
     AlertDialog(
         onDismissRequest = { expanded = false },
@@ -231,16 +249,19 @@ private fun CityPicker(city: ReportCity, cities: List<ReportCity>, onCitySelecte
             Column {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { query = it.take(80) },
                     label = { Text(stringResource(R.string.report_city_search_hint)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
-                if (matches.isEmpty()) {
+                val visible = remoteMatches ?: matches
+                if (searching && visible.isEmpty()) {
+                    CircularProgressIndicator(Modifier.padding(top = 12.dp).size(24.dp))
+                } else if (visible.isEmpty()) {
                     Text(stringResource(R.string.report_city_search_empty), Modifier.padding(top = 12.dp))
                 }
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(matches, key = { it.first.id }) { (option, _) ->
+                    items(visible, key = { it.id }) { option ->
                         DropdownMenuItem(
                             text = { Text(option.displayName()) },
                             onClick = {

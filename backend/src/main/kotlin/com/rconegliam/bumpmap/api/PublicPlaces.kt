@@ -98,6 +98,12 @@ internal class PlaceIndex(
             return candidates.filter { it.measured && it.level != "country" }
                 .sortedWith(compareBy<Place, String>(collator) { it.name }.thenBy { it.id }).take(limit)
         }
+        val cityState = if (level == "city") index.states[key] else null
+        if (cityState != null) {
+            return candidates.filter { it.parentId == cityState }
+                .sortedWith(compareBy<Place> { !it.measured }.thenBy(collator) { it.name }.thenBy { it.id })
+                .take(limit)
+        }
         // "Campinas SP" or "Campinas, sp" restricts the result to one federative unit.
         var stateFilter: String? = null
         val tokens = key.split(' ')
