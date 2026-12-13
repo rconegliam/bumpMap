@@ -24,6 +24,12 @@ Keep the production PostGIS and routing services on the private network. Check
 that the production volume and backup schedule support the measured footprint
 before running the same import there.
 
+In a local rerun on the V20 clone, the imported database occupied 3.95 GB.
+The database plus allocated WAL peaked at 5.03 GB in samples taken every
+five seconds. That total excludes other cluster files and future uploads.
+Use a volume larger than the pilot's 5 GB before importing the full release.
+The place API returned all 5,571 municipality IDs in this clone.
+
 ## Load and monitoring
 
 On the disposable PostGIS clone, generate a JSON array of GeoJSON LineStrings
@@ -42,6 +48,24 @@ replicas and other Postgres clients. Tune `BUMPMAP_PUBLIC_READ_QUERIES` within
 that pool, leaving two or more connections for uploads and other requests.
 Tune `BUMPMAP_REGISTRATIONS_PER_HOUR` for
 the onboarding window. The limit applies across replicas through Postgres.
+
+### Local national benchmark
+
+With the full geography loaded, a local run used a pool of 12 connections,
+six concurrent public queries and a limit of 1,000 registrations per hour.
+Over five minutes, 100 synthetic installations sent 1,200 authenticated
+blocks of 100 segments each while clients made 4,500 public reads. All
+requests succeeded. Upload p95 was 253 ms and public-read p95 was 5 ms.
+The database grew by 97,492,992 bytes. A separate burst of 100 registrations,
+100 uploads and 500 reads also succeeded, with p95 of 1.80 s for uploads
+and 1.20 s for reads.
+
+The five-minute run repeated five routes across Brazil's five regions and
+reused a small set of tiles. Measure cold tiles and geographically dispersed
+traffic before using these figures to size production. Check volume headroom
+against the full import benchmark in the [geography runbook](geography.md#measured-footprint).
+
+### Monitoring and rollback
 
 Monitor database storage, API error and throttling rates, and time from receipt
 to visible measurement. The upload transaction updates public aggregates before

@@ -30,14 +30,16 @@ with enough memory and disk for the intermediate files and the final graph.
 Run the build outside the routing service:
 
 ```sh
-OSRM_THREADS=6 routing/prepare-brazil.sh /data/verified-brazil.osm.pbf /data/brazil-graph
+OSRM_THREADS=4 routing/prepare-brazil.sh /data/verified-brazil.osm.pbf /data/brazil-graph
 (cd /data/brazil-graph && sha256sum -c SHA256SUMS)
 docker build -f routing/Dockerfile.brazil -t bumpmap-routing:brazil /data/brazil-graph
 docker run --rm -p 127.0.0.1:15001:5000 bumpmap-routing:brazil
 ```
 
 Check a route in each region, a long interstate route and a pair of unconnected
-roads. Check memory use while serving multiple routes. Deploy the tested image
+roads. Add `radiuses=250;250` to direct OSRM requests to match the API's
+250 m snap limit, including the disconnected-pair check. Check memory use
+while serving multiple routes. Deploy the tested image
 to a separate private service, or use the same OSRM version with the verified
 graph mounted read-only at `/data` when the graph requires its own storage.
 Point the API to the new service only after those checks. A starting
@@ -45,6 +47,12 @@ configuration for the private national service is
 `BUMPMAP_ROUTING_MAX_DISTANCE_KM=5000` and
 `BUMPMAP_ROUTING_CONCURRENCY=4`. Revert the API routing URL and limits to
 switch back to the pilot graph.
+
+The December 2026 [Brazil extract](../docs/geography.md#nationwide-release-on-demand)
+produced a 13.3 GB graph. With four build threads, peak extraction memory was
+20.4 GB. The Dockerfile packages the 10.7 GB of MLD files used at runtime.
+Budget disk space separately for the PBF, graph, Docker build layers and
+exported image.
 
 ## OpenStreetMap data
 
