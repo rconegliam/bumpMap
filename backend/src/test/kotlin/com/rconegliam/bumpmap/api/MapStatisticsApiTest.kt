@@ -266,6 +266,10 @@ class MapStatisticsApiTest {
             val empty = Json.parseToJsonElement(client.get("$path?city=XT-01-D").bodyAsText()).jsonObject
             assertTrue(empty.getValue("segments").jsonArray.isEmpty())
             assertEquals(0, empty.getValue("summary").jsonObject.getValue("km").jsonPrimitive.double.toInt())
+
+            val gamma = Json.parseToJsonElement(client.get("$path?city=XT-01-C").bodyAsText()).jsonObject
+            assertEquals(1, gamma.getValue("segments").jsonArray.size)
+            assertTrue(gamma.getValue("streets").jsonArray.isEmpty())
         }
     }
 

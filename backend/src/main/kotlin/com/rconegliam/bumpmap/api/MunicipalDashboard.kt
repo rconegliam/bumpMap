@@ -140,7 +140,7 @@ private val municipalSql = """
     ), streets AS (
         SELECT name, COUNT(*) AS segments, ROUND(AVG(penalty), 1) AS penalty,
                SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps
-        FROM segments GROUP BY name
+        FROM segments WHERE btrim(name) <> '' GROUP BY name
         ORDER BY AVG(penalty) DESC, name COLLATE "C" LIMIT 50
     ), obstacles AS (
         SELECT COALESCE(segments.potholes, event_counts.potholes) AS potholes,
