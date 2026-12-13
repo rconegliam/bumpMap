@@ -52,6 +52,20 @@ class PublicTilesTest {
     }
 
     @Test
+    fun tileCacheEvictsByBytesAndSkipsOversizedTiles() {
+        val cache = TileCache(maxBytes = 4)
+        val first = TileKey(14, 0, 0, TileFormat.MVT)
+        val second = TileKey(14, 1, 0, TileFormat.GEOJSON)
+        cache.put(first, Tile(ByteArray(3)))
+        cache.put(second, Tile(ByteArray(2)))
+        assertNull(cache.get(first))
+        assertNotNull(cache.get(second))
+        cache.put(first, Tile(ByteArray(5)))
+        assertNull(cache.get(first))
+        assertNotNull(cache.get(second))
+    }
+
+    @Test
     fun searchesPlacesWithoutAccentsAndByFederativeUnit() {
         fun place(id: String, name: String, level: String, parent: String?, measured: Boolean) =
             Place(id, name, level, parent, id.split('-').getOrNull(1), listOf(0.0, 0.0, 1.0, 1.0), measured)

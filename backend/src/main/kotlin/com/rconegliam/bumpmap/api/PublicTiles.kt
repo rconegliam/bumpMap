@@ -94,24 +94,36 @@ internal class Tile(val bytes: ByteArray) {
         .joinToString("", prefix = "W/\"", postfix = "\"") { "%02x".format(it) }
 }
 
-/** Small in-process LRU so bursts of identical tile requests reach PostgreSQL once per lifetime. */
-internal class TileCache(private val maxEntries: Int = 2048, private val clock: () -> Long = System::currentTimeMillis) {
+/** In-process LRU with a shared memory budget for both response formats. */
+internal class TileCache(
+    private val maxEntries: Int = 2048,
+    private val maxBytes: Long = 32L * 1024 * 1024,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private class Entry(val tile: Tile, val expiresAt: Long)
 
-    private val entries = object : LinkedHashMap<TileKey, Entry>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TileKey, Entry>) = size > maxEntries
-    }
+    private val entries = LinkedHashMap<TileKey, Entry>(64, 0.75f, true)
+    private var bytes = 0L
 
     fun get(key: TileKey): Tile? = synchronized(entries) {
         val entry = entries[key] ?: return null
         if (entry.expiresAt <= clock()) {
             entries.remove(key)
+            bytes -= entry.tile.bytes.size
             null
         } else entry.tile
     }
 
     fun put(key: TileKey, tile: Tile) = synchronized(entries) {
+        entries.remove(key)?.let { bytes -= it.tile.bytes.size }
+        if (tile.bytes.size > maxBytes) return
         entries[key] = Entry(tile, clock() + key.maxAgeSeconds * 1000L)
+        bytes += tile.bytes.size
+        val oldest = entries.values.iterator()
+        while (entries.size > maxEntries || bytes > maxBytes) {
+            bytes -= oldest.next().tile.bytes.size
+            oldest.remove()
+        }
     }
 }
 
@@ -135,8 +147,9 @@ internal fun Route.publicTileRoutes(store: ObservationStore, reads: PublicReads,
                 call.respond(HttpStatusCode.NotFound, ApiError("invalid_tile"))
                 return@get
             }
-            val tile = cache.get(key) ?: (reads.run(call) { Tile(store.publicTile(key)) } ?: return@get)
-                .also { cache.put(key, it) }
+            val tile = cache.get(key) ?: reads.run(call) {
+                cache.get(key) ?: Tile(store.publicTile(key)).also { cache.put(key, it) }
+            } ?: return@get
             call.response.header(HttpHeaders.CacheControl, "public, max-age=${key.maxAgeSeconds}, stale-while-revalidate=600")
             call.response.header(HttpHeaders.Vary, HttpHeaders.AcceptEncoding)
             call.response.header(HttpHeaders.ETag, tile.etag)
