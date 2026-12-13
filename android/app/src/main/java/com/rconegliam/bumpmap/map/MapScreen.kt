@@ -72,7 +72,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import com.rconegliam.bumpmap.ui.currentLocale
-import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
@@ -98,12 +97,6 @@ private enum class DetectionLayers(val prefix: String) {
     val events = "$prefix-events"
     val speed = "$prefix-speeds"
 }
-
-// Between Barueri and São Paulo, the beta cities.
-private val START_POSITION = CameraPosition.Builder()
-    .target(LatLng(-23.53, -46.76))
-    .zoom(10.5)
-    .build()
 
 private enum class MapFilter(val label: Int, val event: EventType?, val count: String?) {
     ALL(R.string.map_filter_all, null, null),
@@ -136,6 +129,7 @@ internal fun MapScreen(
     var pilotViewport by remember { mutableStateOf<PilotViewport?>(null) }
     var unavailable by remember { mutableStateOf(false) }
     val viewport = remember { MutableStateFlow<String?>(null) }
+    val bbox by viewport.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(MapFilter.ALL) }
     var speedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val showSpeed = speedPreference ?: isRecording
@@ -179,9 +173,29 @@ internal fun MapScreen(
     LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
         loadedStyle?.applyFilters(filter, showSpeed, isRecording)
     }
+    LaunchedEffect(map) {
+        val currentMap = map ?: return@LaunchedEffect
+        var moved = false
+        val listener = MapLibreMap.OnCameraMoveStartedListener { moved = true }
+        currentMap.addOnCameraMoveStartedListener(listener)
+        try {
+            val location = currentMapLocation(context)
+            if (location != null && !moved) {
+                currentMap.cameraPosition = MapStartView.choose(location, preferences.savedMapView()).toCameraPosition()
+            }
+        } finally {
+            currentMap.removeOnCameraMoveStartedListener(listener)
+        }
+    }
+    LaunchedEffect(map, mapSize) {
+        if (mapSize != IntSize.Zero) viewport.value = map?.viewportBbox()
+    }
     DisposableEffect(map, tapRadius, isRecording) {
         val currentMap = map ?: return@DisposableEffect onDispose {}
-        val idleListener = MapLibreMap.OnCameraIdleListener { viewport.value = currentMap.viewportBbox() }
+        val idleListener = MapLibreMap.OnCameraIdleListener {
+            viewport.value = currentMap.viewportBbox()
+            preferences.saveMapView(currentMap.cameraPosition)
+        }
         val clickListener = MapLibreMap.OnMapClickListener { position ->
             val pixel = currentMap.projection.toScreenLocation(position)
             selection = currentMap.nearestRoad(pixel, tapRadius, isRecording)
@@ -201,7 +215,7 @@ internal fun MapScreen(
             factory = {
                 mapView.apply {
                     getMapAsync { readyMap ->
-                        readyMap.cameraPosition = START_POSITION
+                        readyMap.cameraPosition = MapStartView.choose(null, preferences.savedMapView()).toCameraPosition()
                         readyMap.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                             localizeLabels(style, language)
                             DetectionLayers.entries.forEach { style.addDetectionLayers(it) }
@@ -215,6 +229,7 @@ internal fun MapScreen(
         )
         val notice = when {
             unavailable -> R.string.map_unavailable
+            map != null && bbox == null -> R.string.map_zoom_for_more
             features.isEmpty() -> R.string.map_no_data
             else -> null
         }
