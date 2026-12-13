@@ -238,10 +238,10 @@ internal fun MapScreen(
                 }
             },
         )
+        val overview = map != null && bbox == null
         val notice = when {
             unavailable -> R.string.map_unavailable
-            map != null && bbox == null -> R.string.map_zoom_for_more
-            features.isEmpty() -> R.string.map_no_data
+            !overview && features.isEmpty() -> R.string.map_no_data
             else -> null
         }
         if (notice != null && !isRecording) {
@@ -260,7 +260,8 @@ internal fun MapScreen(
             MapControls(
                 filter = filter,
                 showSpeed = showSpeed,
-                canZoomForMore = pilotViewport?.hasMore == true,
+                showSpeedControl = !overview || isRecording,
+                canZoomForMore = overview || pilotViewport?.hasMore == true,
                 isRecording = isRecording,
                 showLegend = showLegend,
                 onFilter = {
@@ -362,6 +363,7 @@ private fun MapLibreMap.viewportBbox(): String? {
 private fun MapControls(
     filter: MapFilter,
     showSpeed: Boolean,
+    showSpeedControl: Boolean,
     canZoomForMore: Boolean,
     isRecording: Boolean,
     showLegend: Boolean,
@@ -397,11 +399,13 @@ private fun MapControls(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(
-                    selected = showSpeed,
-                    onClick = onShowSpeed,
-                    label = { Text(stringResource(R.string.map_show_speed)) },
-                )
+                if (showSpeedControl) {
+                    FilterChip(
+                        selected = showSpeed,
+                        onClick = onShowSpeed,
+                        label = { Text(stringResource(R.string.map_show_speed)) },
+                    )
+                }
                 TextButton(onClick = onToggleLegend) {
                     Text(stringResource(if (showLegend) R.string.map_hide_legend else R.string.map_show_legend))
                 }
