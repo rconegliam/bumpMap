@@ -302,7 +302,7 @@ class MapStatisticsApiTest {
             assertTrue(coverage.isNotEmpty())
             assertTrue(coverage.all { it.kind() == "coverage" && it.getValue("geometry").jsonObject
                 .getValue("type").jsonPrimitive.content == "Point" })
-            val km = coverage.sumOf { it.properties().getValue("measured_km").jsonPrimitive.double }
+            val km = coverage.sumOf { it.properties().getValue("matched_road_km").jsonPrimitive.double }
             // Only roads matched to measurements count; the fixture has a handful of ~22 m sections.
             assertTrue(km in 0.01..1.0, km.toString())
             assertEquals(coverage.map { it.getValue("id") }, features("${tile(5, 0.005, 0.005)}.geojson").map { it.getValue("id") })

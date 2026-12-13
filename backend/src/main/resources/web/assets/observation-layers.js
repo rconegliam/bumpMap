@@ -49,7 +49,7 @@ export function addTileLayers(map, tileUrl) {
         id: "coverage-cells", source, "source-layer": "coverage", type: "circle", filter: isCoverage,
         maxzoom: coverageMaxZoom + 1,
         paint: {
-            "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "measured_km"]], 0, 3, 3, 7, 10, 14, 30, 22],
+            "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "matched_road_km"]], 0, 3, 3, 7, 10, 14, 30, 22],
             "circle-color": qualityColor,
             "circle-opacity": 0.78,
             "circle-stroke-width": 1,

@@ -182,7 +182,7 @@ private fun tileJson(origin: String): JsonObject = buildJsonObject {
             putJsonObject("fields") { fields.forEach { (name, type) -> put(name, type) } }
         })
         layer("coverage", 0, COVERAGE_MAX_ZOOM, mapOf(
-            "kind" to "String", "roads" to "Number", "measured_km" to "Number",
+            "kind" to "String", "roads" to "Number", "matched_road_km" to "Number",
             "penalty_points" to "Number", "map_quality" to "String", "potholes" to "Number", "speed_bumps" to "Number",
         ))
         layer("roads", COVERAGE_MAX_ZOOM + 1, TILE_MAX_ZOOM, mapOf(
@@ -241,7 +241,7 @@ private fun coverageRowsSql(limit: Int) = """
         SELECT floor((mx - params.xmin) / (params.size / $COVERAGE_CELLS))::int AS cx,
                floor((my - params.ymin) / (params.size / $COVERAGE_CELLS))::int AS cy,
                SUM(mx * length_km) / SUM(length_km) AS x, SUM(my * length_km) / SUM(length_km) AS y,
-               COUNT(*)::int AS roads, ROUND(SUM(length_km)::numeric, 2)::double precision AS measured_km,
+               COUNT(*)::int AS roads, ROUND(SUM(length_km)::numeric, 2)::double precision AS matched_road_km,
                ROUND(SUM(penalty * length_km) / SUM(length_km))::bigint AS penalty,
                SUM(potholes)::int AS potholes, SUM(speed_bumps)::int AS speed_bumps
         FROM measured CROSS JOIN params
@@ -250,7 +250,7 @@ private fun coverageRowsSql(limit: Int) = """
         GROUP BY 1, 2
         ORDER BY 1, 2 LIMIT $limit
     ), coverage AS (
-        SELECT ST_SetSRID(ST_MakePoint(x, y), 3857) AS point, cx, cy, 'coverage' AS kind, roads, measured_km,
+        SELECT ST_SetSRID(ST_MakePoint(x, y), 3857) AS point, cx, cy, 'coverage' AS kind, roads, matched_road_km,
                penalty AS penalty_points, $QUALITY_SQL AS map_quality, potholes, speed_bumps
         FROM cells
     )
@@ -259,7 +259,7 @@ private fun coverageRowsSql(limit: Int) = """
 private fun mvtSql(key: TileKey) = if (key.detail == TileDetail.COVERAGE) """
     $TILE_PARAMS_SQL, ${coverageRowsSql(MVT_LAYER_LIMIT)}
     SELECT COALESCE((SELECT ST_AsMVT(tile, 'coverage', $MVT_EXTENT, 'geom') FROM (
-        SELECT ST_AsMVTGeom(point, params.env, $MVT_EXTENT, 0, true) AS geom, kind, roads, measured_km,
+        SELECT ST_AsMVTGeom(point, params.env, $MVT_EXTENT, 0, true) AS geom, kind, roads, matched_road_km,
                penalty_points, map_quality, potholes, speed_bumps
         FROM coverage CROSS JOIN params
     ) tile WHERE geom IS NOT NULL), ''::bytea)
@@ -272,7 +272,7 @@ private fun mvtSql(key: TileKey) = if (key.detail == TileDetail.COVERAGE) """
 private fun geoJsonSql(key: TileKey) = if (key.detail == TileDetail.COVERAGE) """
     $TILE_PARAMS_SQL, ${coverageRowsSql(GEOJSON_LAYER_LIMIT + 1)}
     SELECT md5(concat_ws('/', 'bumpmap/coverage', ?, ?, ?, cx, cy))::uuid::text AS id, kind,
-           ST_AsGeoJSON(ST_Transform(point, 4326), 6) AS geometry, roads, measured_km, penalty_points,
+           ST_AsGeoJSON(ST_Transform(point, 4326), 6) AS geometry, roads, matched_road_km, penalty_points,
            map_quality, potholes, speed_bumps
     FROM coverage ORDER BY cx, cy
 """ else """
@@ -323,7 +323,7 @@ internal fun DataSource.readPublicTile(key: TileKey): ByteArray = connection.use
                                 when (kind) {
                                     "coverage" -> {
                                         put("roads", rows.getInt("roads"))
-                                        put("measured_km", rows.getDouble("measured_km"))
+                                        put("matched_road_km", rows.getDouble("matched_road_km"))
                                         put("penalty_points", rows.getLong("penalty_points"))
                                         put("map_quality", rows.getString("map_quality"))
                                         put("potholes", rows.getInt("potholes"))

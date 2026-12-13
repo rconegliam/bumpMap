@@ -45,7 +45,7 @@ The site and current Android app use `/v1/public/map` without a read token.
 
 Public map tiles use canonical XYZ keys so CDNs and browsers can cache them.
 Zoom 0–9 tiles contain only `coverage` points: a 16 × 16 grid per tile that
-summarizes measured road features (`roads`, `measured_km`, km-weighted
+summarizes measured road features (`roads`, `matched_road_km`, km-weighted
 `penalty_points`, `map_quality`, `potholes`, `speed_bumps`). Unmeasured roads are
 never included. Zoom 10–13 tiles contain simplified measured lines, zoom 14–16
 tiles contain full detail, and events start at zoom 11. Line and event

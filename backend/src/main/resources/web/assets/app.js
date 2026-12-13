@@ -104,7 +104,7 @@ function details(data) {
     const segment = data.kind === "segment";
     title.textContent = t(data.kind === "coverage" ? "coverageCell" : segment ? "section" : data.type);
     const rows = data.kind === "coverage" ? [
-        ["quality", t(data.map_quality)], ["measuredKm", number(data.measured_km)],
+        ["quality", t(data.map_quality)], ["matchedRoadKm", number(data.matched_road_km)],
         ["measuredRoads", number(data.roads)], ["averagePoints", number(data.penalty_points)],
         ["potholePlural", number(data.potholes)], ["bumpPlural", number(data.speed_bumps)],
     ] : segment ? [
