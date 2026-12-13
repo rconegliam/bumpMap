@@ -75,6 +75,14 @@
     <string name="notification_stop">Parar</string>
 
     <string name="settings_language">Idioma</string>
+    <string name="privacy_support_title">Privacidade e suporte</string>
+    <string name="privacy_support_reference">Referência de suporte</string>
+    <string name="privacy_support_guidance">Use esta referência somente ao falar com o suporte do BumpMap para gerenciar suas contribuições ou solicitar a exclusão delas.</string>
+    <string name="privacy_support_credential_warning">Nunca envie sua credencial de instalação ou seu token a ninguém, nem ao suporte.</string>
+    <string name="privacy_support_unavailable">Referência de suporte indisponível.</string>
+    <string name="privacy_support_copy">Copiar referência</string>
+    <string name="privacy_support_copied">Referência de suporte copiada.</string>
+    <string name="privacy_support_close">Fechar</string>
     <string name="language_system">Padrão do sistema</string>
     <string name="about_version">Versão %1$s</string>
     <string name="about_developer">Desenvolvedor</string>

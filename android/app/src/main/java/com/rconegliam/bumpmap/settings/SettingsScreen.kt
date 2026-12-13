@@ -1,6 +1,12 @@
 package com.rconegliam.bumpmap.settings
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,22 +19,28 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.work.ExistingWorkPolicy
@@ -78,7 +90,69 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         HorizontalDivider(Modifier.padding(vertical = 16.dp))
 
         RecordingSyncSettings()
+
+        HorizontalDivider(Modifier.padding(vertical = 16.dp))
+
+        PrivacySupportSettings()
     }
+}
+
+@Composable
+private fun PrivacySupportSettings() {
+    var showSupport by rememberSaveable { mutableStateOf(false) }
+    FilledTonalButton(onClick = { showSupport = true }) {
+        Text(stringResource(R.string.privacy_support_title))
+    }
+    if (showSupport) PrivacySupportDialog(onDismiss = { showSupport = false })
+}
+
+@Composable
+private fun PrivacySupportDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val reference = remember(context) { RecordingSync.supportReference(context) }
+    val referenceLabel = stringResource(R.string.privacy_support_reference)
+    var copied by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.privacy_support_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.privacy_support_guidance))
+                Text(stringResource(R.string.privacy_support_credential_warning))
+                Text(referenceLabel, style = MaterialTheme.typography.labelLarge)
+                Text(reference ?: stringResource(R.string.privacy_support_unavailable))
+                if (copied) {
+                    Text(
+                        stringResource(R.string.privacy_support_copied),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (reference != null) {
+                TextButton(onClick = {
+                    val clip = ClipData.newPlainText(referenceLabel, reference)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        clip.description.extras = PersistableBundle().apply {
+                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                    }
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                    copied = true
+                }) {
+                    Text(stringResource(R.string.privacy_support_copy))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.privacy_support_close)) }
+        },
+    )
 }
 
 @Composable
