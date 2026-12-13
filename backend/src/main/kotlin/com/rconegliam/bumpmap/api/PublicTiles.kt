@@ -206,13 +206,14 @@ private const val TILE_PARAMS_SQL = """
 """
 
 /** Line features for overview and detail tiles. [geometry] receives `f.geom` and the tile parameters. */
-private fun lineRowsSql(geometry: String, events: Boolean, limit: Int) = """
+private fun lineRowsSql(geometry: String, events: Boolean, limit: Int, exactBounds: Boolean = false) = """
     roads AS (
         SELECT $geometry AS geom, f.id::text AS id, 'segment' AS kind, f.speed AS speed_kmh,
                f.potholes, f.speed_bumps, f.penalty AS penalty_points,
                ${QUALITY_SQL.replace("penalty", "f.penalty")} AS map_quality, f.passages
         FROM public_map_features f CROSS JOIN params
         WHERE f.overview = ? AND f.event_type IS NULL AND f.geom && params.box
+        ${if (exactBounds) "AND ST_Intersects(f.geom, params.box)" else ""}
         ORDER BY f.id LIMIT $limit
     ), events AS (
         SELECT $geometry AS geom, f.id::text AS id, 'event' AS kind, f.event_type AS type, f.speed AS speed_kmh
@@ -276,7 +277,7 @@ private fun geoJsonSql(key: TileKey) = if (key.detail == TileDetail.COVERAGE) ""
            map_quality, potholes, speed_bumps
     FROM coverage ORDER BY cx, cy
 """ else """
-    $TILE_PARAMS_SQL, ${lineRowsSql("ST_AsGeoJSON(f.geom, 6)", key.events, GEOJSON_LAYER_LIMIT + 1)}
+    $TILE_PARAMS_SQL, ${lineRowsSql("ST_AsGeoJSON(f.geom, 6)", key.events, GEOJSON_LAYER_LIMIT + 1, exactBounds = true)}
     SELECT id, kind, geom AS geometry, speed_kmh, potholes, speed_bumps, penalty_points, map_quality, passages,
            NULL AS type FROM roads
     UNION ALL

@@ -351,6 +351,25 @@ class MapStatisticsApiTest {
     }
 
     @Test
+    fun geoJsonTileSkipsRoadsWithOnlyBoundingBoxOverlap() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("""
+                    INSERT INTO public_map_features (overview, id, road_id, geom, speed, penalty)
+                    VALUES (false, '00000000-0000-0000-0000-000000000001', '1',
+                            ST_GeomFromText('LINESTRING(-0.001 0.004, -0.001 0.006, 0.003 0.006)', 4326), 30, 5)
+                """.trimIndent())
+            }
+        }
+        testApplication {
+            application { statisticsApi(database) }
+            val response = client.get("/v1/public/map/tiles/16/32768/32767.geojson")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertTrue(Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("features").jsonArray.isEmpty())
+        }
+    }
+
+    @Test
     fun searchesPlacesAndListsOnlyMeasuredCitiesOnTheDashboard() = withSchema { database ->
         database.connection.use { connection ->
             connection.createStatement().use {
