@@ -81,6 +81,8 @@ done
 The builder requires a new output directory and verified SHA-256 inputs.
 It writes the OSM replication metadata, input and gzip digests, byte and row
 counts, and filter counts in `manifest.json`. Keep this directory together.
+Compare it with the [reference manifest](../backend/geography/national-2025-release.json)
+for this release (built with Python 3.10.12).
 For a new release, use a new name and lock its inputs in a new checksum file.
 [Geofabrik's dated Brazil extracts](https://download.geofabrik.de/south-america/brazil.html)
 are an alternative, not interchangeable under the same release name or digest.
@@ -142,8 +144,18 @@ match their original ways.
 The locked France PBF is 2,360,038,515 bytes; the three IBGE ZIPs total
 258,536,207 bytes. The France download took 1m42s on the build VM. The
 Geofabrik download was much slower on the same VM; it was not needed for
-this release. The national build's disk-backed OSM node index occupied
-about 5.2 GiB. The 5,599-row administrative archive is 334,898,390 bytes.
+this release. Building the national road archive took about 11m20s,
+using a 5.2 GiB disk-backed node index and peaking at 5.5 GiB of resident
+memory including mapped file pages. The administrative build took about
+1m02s. Archive sizes and counts:
+
+| Archive | Rows | Compressed bytes |
+| --- | ---: | ---: |
+| `admin-areas.csv.gz` | 5,599 | 334,898,390 |
+| `street-ways.csv.gz` | 6,856,172 | 929,997,884 |
+
+Of the selected ways, 4,075,656 have neither a name nor a ref and 287,224
+have a ref. The builder skipped 16 incomplete ways.
 
 In a PostgreSQL 17.5 / PostGIS 3.5.2 clone of the V18 baseline, an
 import of **all IBGE boundaries plus a Roraima road sample** took 40s
