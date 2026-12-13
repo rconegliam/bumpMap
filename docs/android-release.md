@@ -51,6 +51,11 @@ tokens in the repo or on the command line.
   installation identifiers, offline storage, upload, public aggregation,
   retention and deletion. Explain that uploaded summaries omit the first and
   last 200 meters of a trip, not that capture itself starts 200 meters later.
+- Direct contribution-management or deletion requests to support. In
+  **Settings → Privacy and support**, drivers can copy their installation
+  reference. It is the installation UUID, not a credential or proof of
+  ownership. Never ask a driver for an installation token. Deletion is handled
+  by operators; the app does not perform it.
 - In an internal Play track, upgrade over a signed pilot install with queued
   data. Confirm the same installation identity and that pending uploads sync once
   the preferred network returns. Exercise an offline trip long enough to close

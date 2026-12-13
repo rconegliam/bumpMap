@@ -3,6 +3,7 @@ package com.rconegliam.bumpmap.sync
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.SecureRandom
@@ -50,6 +51,26 @@ class RecordingSyncTest {
         assertEquals("existing-install-id", RecordingSync.installationId(prefs))
         assertEquals("a".repeat(64), RecordingSync.enrollmentToken(prefs))
         assertEquals(true, prefs.getBoolean("mobile-data", false))
+    }
+
+    @Test
+    fun supportReferenceUsesTheDurableInstallationIdWithoutCreatingACredential() {
+        val prefs = MemoryPreferences()
+        val reference = RecordingSync.supportReference(prefs)
+        assertTrue(reference?.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")) == true)
+        assertEquals(reference, RecordingSync.installationId(prefs))
+        assertEquals(reference, RecordingSync.supportReference(prefs))
+        assertFalse(prefs.contains(RecordingSync.ENROLLMENT_TOKEN))
+        assertEquals(1, prefs.commits)
+    }
+
+    @Test
+    fun supportReferenceDoesNotExposeOrReplaceAnInvalidStoredId() {
+        val invalidId = "a".repeat(64)
+        val prefs = MemoryPreferences(mutableMapOf(RecordingSync.INSTALLATION_ID to invalidId))
+        assertNull(RecordingSync.supportReference(prefs))
+        assertEquals(invalidId, RecordingSync.installationId(prefs))
+        assertEquals(0, prefs.commits)
     }
 
     private class MemoryPreferences(

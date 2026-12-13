@@ -94,6 +94,15 @@ internal object RecordingSync {
             check(preferences.edit().putString(INSTALLATION_ID, it).commit()) { "Cannot save installation ID" }
         }
 
+    @Synchronized
+    fun supportReference(context: Context): String? = supportReference(settings(context))
+
+    internal fun supportReference(preferences: SharedPreferences): String? {
+        val id = installationId(preferences)
+        val uuid = runCatching { UUID.fromString(id) }.getOrNull()
+        return id.takeIf { uuid != null && uuid.toString() == id && uuid.version() == 4 && uuid.variant() == 2 }
+    }
+
     /**
      * Returns this installation's durable 64-char lowercase hex bearer token, generating and
      * committing it before the first upload request. Never overwritten on conflict.
