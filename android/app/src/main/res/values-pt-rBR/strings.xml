@@ -107,6 +107,10 @@
     <string name="map_hide_legend">Ocultar legenda</string>
     <string name="report_title">Relatório municipal</string>
     <string name="report_municipality">Município · %1$s</string>
+    <string name="report_city_search">Buscar município</string>
+    <string name="report_city_search_hint">Nome ou UF</string>
+    <string name="report_city_search_empty">Nenhum município encontrado</string>
+    <string name="report_city_search_close">Fechar</string>
     <string name="report_summary">Resumo</string>
     <string name="report_period">Período · Todo o histórico disponível</string>
     <string name="report_updated">Última medição recebida · %1$s</string>

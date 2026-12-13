@@ -8,19 +8,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,11 +51,13 @@ import com.google.gson.JsonParseException
 import java.io.IOException
 import java.math.RoundingMode
 import java.text.NumberFormat
+import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.DateTimeParseException
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -205,23 +210,63 @@ private fun ReportHeading(text: String) {
 
 @Composable
 private fun CityPicker(city: ReportCity, cities: List<ReportCity>, onCitySelected: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = cities.size > 1) {
-            Text(stringResource(R.string.report_municipality, city.name))
-        }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            cities.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.name) },
-                    onClick = {
-                        expanded = false
-                        if (option.id != city.id) onCitySelected(option.id)
-                    },
-                )
-            }
-        }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    OutlinedButton(onClick = { expanded = true }, enabled = cities.size > 1) {
+        Text(stringResource(R.string.report_municipality, city.displayName()))
     }
+    if (!expanded) return
+
+    var query by rememberSaveable { mutableStateOf("") }
+    val options = remember(cities) {
+        cities.map { option -> option to "${option.displayName()} ${option.id}".searchText() }
+    }
+    val matches = remember(options, query) {
+        val words = query.searchText().split(Regex("\\s+")).filter(String::isNotEmpty)
+        options.filter { (_, searchLabel) -> words.all { it in searchLabel } }
+    }
+    AlertDialog(
+        onDismissRequest = { expanded = false },
+        title = { Text(stringResource(R.string.report_city_search)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.report_city_search_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                if (matches.isEmpty()) {
+                    Text(stringResource(R.string.report_city_search_empty), Modifier.padding(top = 12.dp))
+                }
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(matches, key = { it.first.id }) { (option, _) ->
+                        DropdownMenuItem(
+                            text = { Text(option.displayName()) },
+                            onClick = {
+                                expanded = false
+                                if (option.id != city.id) onCitySelected(option.id)
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { expanded = false }) {
+                Text(stringResource(R.string.report_city_search_close))
+            }
+        },
+    )
+}
+
+private val accents = Regex("\\p{M}+")
+private fun String.searchText(): String =
+    Normalizer.normalize(this, Normalizer.Form.NFD).replace(accents, "").lowercase(Locale.ROOT)
+
+private fun ReportCity.displayName(): String {
+    val state = id.substringAfter("BR-", "").substringBefore('-')
+    return if (state.length == 2) "$name ($state)" else name
 }
 
 @Composable

@@ -38,7 +38,9 @@ Review the status counts, response time percentiles and returned features. Use
 both a peak on the same group of roads and a workload spread across several
 regions. Raise traffic gradually and measure sustained ingestion as well as
 bursts. Size `BUMPMAP_DB_POOL_SIZE` for the connection budget across all API
-replicas and other Postgres clients. Tune `BUMPMAP_REGISTRATIONS_PER_HOUR` for
+replicas and other Postgres clients. Tune `BUMPMAP_PUBLIC_READ_QUERIES` within
+that pool, leaving two or more connections for uploads and other requests.
+Tune `BUMPMAP_REGISTRATIONS_PER_HOUR` for
 the onboarding window. The limit applies across replicas through Postgres.
 
 Monitor database storage, API error and throttling rates, and time from receipt

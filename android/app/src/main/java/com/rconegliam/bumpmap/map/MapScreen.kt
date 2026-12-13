@@ -46,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rconegliam.bumpmap.BuildConfig
 import com.rconegliam.bumpmap.R
 import com.rconegliam.bumpmap.detection.EventType
 import com.rconegliam.bumpmap.detection.Geo
@@ -83,11 +84,14 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val VIEWPORT_REFRESH_DELAY_MS = 1_500L
+private const val COVERAGE_LAYER = "bumpmap-national-coverage"
 
 private enum class DetectionLayers(val prefix: String) {
     SHARED("bumpmap"), LIVE("bumpmap-live");
@@ -218,6 +222,7 @@ internal fun MapScreen(
                         readyMap.cameraPosition = MapStartView.choose(null, preferences.savedMapView()).toCameraPosition()
                         readyMap.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                             localizeLabels(style, language)
+                            style.addNationalCoverageLayer()
                             DetectionLayers.entries.forEach { style.addDetectionLayers(it) }
                             loadedStyle = style
                             viewport.value = readyMap.viewportBbox()
@@ -430,6 +435,30 @@ private fun LegendRow(color: ComposeColor, label: String, isLine: Boolean) {
     }
 }
 
+private fun Style.addNationalCoverageLayer() {
+    val tiles = TileSet("3.0.0", "${BuildConfig.API_BASE_URL}/v1/public/map/tiles/{z}/{x}/{y}.mvt").apply {
+        maxZoom = 9f
+    }
+    addSource(VectorSource(COVERAGE_LAYER, tiles))
+    addLayer(
+        CircleLayer(COVERAGE_LAYER, COVERAGE_LAYER)
+            .withSourceLayer("coverage")
+            .withProperties(
+                PropertyFactory.circleColor(roadQualityColor()),
+                PropertyFactory.circleRadius(5f),
+                PropertyFactory.circleStrokeWidth(1f),
+                PropertyFactory.circleStrokeColor(Color.WHITE),
+            ).apply { maxZoom = 10f },
+    )
+}
+
+private fun roadQualityColor(): Expression =
+    Expression.match(
+        Expression.get(MAP_QUALITY),
+        Expression.color(Color.GRAY),
+        *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
+    )
+
 /** Road segments colored by quality, with potholes and speed bumps as dots on top. */
 private fun Style.addDetectionLayers(layers: DetectionLayers) {
     val live = layers == DetectionLayers.LIVE
@@ -437,13 +466,7 @@ private fun Style.addDetectionLayers(layers: DetectionLayers) {
     val segments = LineLayer(layers.segments, layers.source)
         .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("segment")))
         .withProperties(
-            PropertyFactory.lineColor(
-                Expression.match(
-                    Expression.get(MAP_QUALITY),
-                    Expression.color(Color.GRAY),
-                    *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
-                ),
-            ),
+            PropertyFactory.lineColor(roadQualityColor()),
             PropertyFactory.lineWidth(
                 Expression.interpolate(
                     Expression.linear(),
@@ -513,6 +536,10 @@ private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecordin
     val eventFilter = filter.event?.let {
         Expression.all(events, Expression.eq(Expression.get("type"), Expression.literal(it.code)))
     } ?: events
+    getLayerAs<CircleLayer>(COVERAGE_LAYER)?.setFilter(
+        filter.count?.let { Expression.gt(Expression.get(it), Expression.literal(0)) }
+            ?: Expression.eq(Expression.get("kind"), Expression.literal("coverage")),
+    )
     DetectionLayers.entries.forEach { layers ->
         val lines = if (layers == DetectionLayers.SHARED) segmentFilter else segments
         getLayerAs<LineLayer>(layers.segments)?.setFilter(lines)

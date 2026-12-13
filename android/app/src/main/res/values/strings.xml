@@ -107,6 +107,10 @@
     <string name="map_hide_legend">Hide legend</string>
     <string name="report_title">Municipal report</string>
     <string name="report_municipality">Municipality · %1$s</string>
+    <string name="report_city_search">Find a municipality</string>
+    <string name="report_city_search_hint">Name or state</string>
+    <string name="report_city_search_empty">No municipalities found</string>
+    <string name="report_city_search_close">Close</string>
     <string name="report_summary">Summary</string>
     <string name="report_period">Period · All available history</string>
     <string name="report_updated">Last measurement received · %1$s</string>

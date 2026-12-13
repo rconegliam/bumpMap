@@ -50,6 +50,10 @@ fun main() {
     val archiveLimit = env["BUMPMAP_ARCHIVE_MAX_BYTES"]?.toLong() ?: DEFAULT_ARCHIVE_MAX_BYTES
     require(archiveLimit > 0) { "BUMPMAP_ARCHIVE_MAX_BYTES must be positive" }
     val registrationsPerHour = env["BUMPMAP_REGISTRATIONS_PER_HOUR"]?.toInt() ?: DEFAULT_REGISTRATIONS_PER_HOUR
+    val publicReadQueries = env["BUMPMAP_PUBLIC_READ_QUERIES"]?.toInt() ?: 2
+    require(publicReadQueries in 1..(databasePoolSize(env) - 2)) {
+        "BUMPMAP_PUBLIC_READ_QUERIES must leave at least two database connections for other requests"
+    }
     val routingProvider = OsrmRoutingProvider.fromEnvironment(env)
     ObjectRecordingArchive.fromEnvironment(env).use { archive ->
         databasePool(env).use { pool ->
@@ -59,7 +63,7 @@ fun main() {
                 bumpMapApi(
                     ObservationStore(pool), RecordingStore(pool, archiveLimit), token,
                     env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool, registrationsPerHour),
-                    AdSense.fromEnvironment(env),
+                    AdSense.fromEnvironment(env), publicReadQueries,
                 )
             }.start(wait = true)
         }
@@ -74,6 +78,7 @@ internal fun Application.bumpMapApi(
     routingProvider: OsrmRoutingProvider? = null,
     installations: InstallationStore? = null,
     adSense: AdSense? = null,
+    publicReadQueries: Int = 2,
 ) {
     val tokenBytes = token.toByteArray()
     val mapReadDigest = mapReadToken?.takeUnless(String::isBlank)?.let(::mapTokenDigest)
@@ -130,7 +135,7 @@ internal fun Application.bumpMapApi(
         mapRoutes(store)
         mapStatisticsRoutes(store)
         routingRoutes(routingProvider)
-        val publicReads = PublicReads()
+        val publicReads = PublicReads(publicReadQueries)
         publicMapRoutes(store, publicReads)
         mapStatisticsRoutes(store, publicReads)
         municipalDashboardRoutes(store, publicReads)
