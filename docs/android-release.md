@@ -2,7 +2,7 @@
 
 The nationwide build is **0.3.0 (23)**, package `com.rconegliam.bumpmap`, target
 and compile API 36. Build with JDK 17 and install Android SDK platform 36 and
-Build Tools 35.0.1. The default API is `https://bumpmap.coneglis.com`. For an
+Build Tools 35.0.0. The default API is `https://bumpmap.coneglis.com`. For an
 isolated backend, use `-Pbumpmap.apiBaseUrl=http://10.0.2.2:8765` with a debug APK.
 Verify before release that the canonical HTTPS domain serves the production
 pilot's existing installation registrations and data, not a parallel empty database.
