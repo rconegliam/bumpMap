@@ -356,7 +356,9 @@ class MapStatisticsApiTest {
             connection.createStatement().use {
                 it.execute("""
                     INSERT INTO map_admin_areas VALUES
-                    ('XT-01-E', 'city', 'Éden Distante', 'XT-01', ST_Multi(ST_MakeEnvelope(0.02, 0.02, 0.03, 0.03, 4326)))
+                    ('XT-01-E', 'city', 'Éden Distante', 'XT-01', ST_Multi(ST_MakeEnvelope(0.02, 0.02, 0.03, 0.03, 4326))),
+                    ('XT-01-F', 'city', 'Foxtrot', 'XT-01', ST_Multi(ST_MakeEnvelope(0.02, 0.00, 0.03, 0.01, 4326))),
+                    ('XT-01-G', 'city', 'Golf', 'XT-01', ST_Multi(ST_MakeEnvelope(0.0045, 0.0049, 0.0048, 0.0051, 4326)))
                 """.trimIndent())
             }
         }
@@ -375,7 +377,10 @@ class MapStatisticsApiTest {
             assertEquals(false, eden.getValue("measured").jsonPrimitive.boolean)
             assertEquals(listOf(0.02, 0.02, 0.03, 0.03), eden.getValue("bbox").jsonArray.map { it.jsonPrimitive.double })
             assertEquals(true, places("q=ALPHA").single().getValue("measured").jsonPrimitive.boolean)
-            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-C"), places("level=city").map { it.getValue("id").jsonPrimitive.content })
+            assertEquals(false, places("q=golf").single().getValue("measured").jsonPrimitive.boolean)
+            assertEquals(true, places("q=foxtrot").single().getValue("measured").jsonPrimitive.boolean)
+            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-F", "XT-01-C"),
+                places("level=city").map { it.getValue("id").jsonPrimitive.content })
             assertEquals("Alpha", Json.parseToJsonElement(client.get("/v1/public/map/places/XT-01-A").bodyAsText())
                 .jsonObject.getValue("name").jsonPrimitive.content)
             assertEquals(HttpStatusCode.NotFound, client.get("/v1/public/map/places/XT-99").status)
@@ -387,8 +392,9 @@ class MapStatisticsApiTest {
 
             fun cities(body: String) = Json.parseToJsonElement(body).jsonObject.getValue("cities").jsonArray
                 .map { it.jsonObject.getValue("id").jsonPrimitive.content }
-            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-C"), cities(client.get("/v1/public/map/municipal?city=XT-01-A").bodyAsText()))
-            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-E", "XT-01-C"),
+            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-F", "XT-01-C"),
+                cities(client.get("/v1/public/map/municipal?city=XT-01-A").bodyAsText()))
+            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-E", "XT-01-F", "XT-01-C"),
                 cities(client.get("/v1/public/map/municipal?city=XT-01-E").bodyAsText()))
 
             val areas = client.get("/v1/public/map/statistics/areas") { header(HttpHeaders.AcceptEncoding, "gzip") }

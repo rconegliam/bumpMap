@@ -209,9 +209,11 @@ private val placesSql = """
            ST_XMin(area.geom) AS west, ST_YMin(area.geom) AS south,
            ST_XMax(area.geom) AS east, ST_YMax(area.geom) AS north,
            EXISTS (
-               SELECT 1 FROM public_map_features f
-               WHERE f.overview = false AND f.event_type IS NULL
-                 AND f.geom && area.geom AND ST_Intersects(f.geom, area.geom)
+               SELECT 1 FROM road_observations observation
+               WHERE observation.geometry && area.geom
+                 AND observation.feature->'properties'->>'recording_id' IS NOT NULL
+                 AND bumpmap_allows_public_observation(observation.feature->'properties')
+                 AND ST_Covers(area.geom, $MUNICIPAL_OBSERVATION_POINT)
            ) AS measured
     FROM map_admin_areas area
     ORDER BY area.id COLLATE "C"

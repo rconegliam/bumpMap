@@ -20,6 +20,10 @@ import kotlinx.serialization.json.put
 
 private const val DEFAULT_CITY = "BR-SP-3505708"
 private val cityId = Regex("[A-Za-z0-9-]{1,40}")
+internal const val MUNICIPAL_OBSERVATION_POINT = """
+    CASE WHEN ST_GeometryType(observation.geometry) = 'ST_LineString'
+         THEN ST_LineInterpolatePoint(observation.geometry, 0.5) ELSE observation.geometry END
+"""
 
 internal fun Route.municipalDashboardRoutes(store: ObservationStore, reads: PublicReads, places: PlaceIndex) {
     get("/v1/public/map/municipal") {
@@ -75,8 +79,7 @@ private val municipalSql = """
                ST_GeometryType(observation.geometry) = 'ST_LineString' AS segment
         FROM city JOIN road_observations observation
           ON observation.geometry && city.geom
-         AND ST_Covers(city.geom, CASE WHEN ST_GeometryType(observation.geometry) = 'ST_LineString'
-                THEN ST_LineInterpolatePoint(observation.geometry, 0.5) ELSE observation.geometry END)
+         AND ST_Covers(city.geom, $MUNICIPAL_OBSERVATION_POINT)
         WHERE observation.feature->'properties'->>'recording_id' IS NOT NULL
           AND bumpmap_allows_public_observation(observation.feature->'properties')
     ), samples AS MATERIALIZED (
