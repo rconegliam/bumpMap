@@ -152,7 +152,7 @@ internal fun MapLocationButton(
     }
 }
 
-private fun hasMapLocationPermission(context: Context): Boolean = locationPermissions.any {
+internal fun hasMapLocationPermission(context: Context): Boolean = locationPermissions.any {
     ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
 }
 
