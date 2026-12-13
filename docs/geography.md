@@ -137,6 +137,25 @@ samples. Verify point lookups and uploads in a mix of urban and rural areas
 across the five regions, and confirm that pre-existing sample IDs still
 match their original ways.
 
+### Measured footprint
+
+The locked France PBF is 2,360,038,515 bytes; the three IBGE ZIPs total
+258,536,207 bytes. The France download took 1m42s on the build VM. The
+Geofabrik download was much slower on the same VM; it was not needed for
+this release. The national build's disk-backed OSM node index occupied
+about 5.2 GiB. The 5,599-row administrative archive is 334,898,390 bytes.
+
+In a PostgreSQL 17.5 / PostGIS 3.5.2 clone of the V18 baseline, an
+import of **all IBGE boundaries plus a Roraima road sample** took 40s
+including checksum validation and an eight-observation rematch. The
+2,727,474-byte road archive had 20,267 rows (14,886 new ways plus 924
+new refs on existing ways). The local database held 367,124,480 bytes
+of administrative data/indexes and 279,060,480 bytes of road data/indexes
+after the sample, up from 1,171,456 and 270,172,160 bytes respectively.
+All 5,599 imported polygons were valid, and one observation matched
+without publishing any held samples. This is a sample import timing,
+not a production capacity benchmark.
+
 For local fixture tests with the PostGIS connection variables from
 [backend/README.md](../backend/README.md#local-verification):
 
