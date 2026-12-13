@@ -6,6 +6,13 @@ import org.flywaydb.core.Flyway
 import org.postgresql.ds.PGSimpleDataSource
 import javax.sql.DataSource
 
+internal const val DEFAULT_DB_POOL_SIZE = 4
+
+internal fun databasePoolSize(env: Map<String, String>): Int =
+    (env["BUMPMAP_DB_POOL_SIZE"]?.toInt() ?: DEFAULT_DB_POOL_SIZE).also {
+        require(it >= DEFAULT_DB_POOL_SIZE) { "BUMPMAP_DB_POOL_SIZE must be at least $DEFAULT_DB_POOL_SIZE" }
+    }
+
 internal fun databasePool(env: Map<String, String>): HikariDataSource {
     val postgres = PGSimpleDataSource().apply {
         serverNames = arrayOf(env.getValue("PGHOST"))
@@ -18,7 +25,7 @@ internal fun databasePool(env: Map<String, String>): HikariDataSource {
     }
     return HikariDataSource(HikariConfig().apply {
         dataSource = postgres
-        maximumPoolSize = 4
+        maximumPoolSize = databasePoolSize(env)
         minimumIdle = 0
         connectionTimeout = 3_000
     })

@@ -182,6 +182,19 @@ class PublicMapApiTest {
                     deleteObservation(pool, events[4].id)
                     val afterDeletion = Json.decodeFromString<MapObservationPage>(client.get(detailedPath).bodyAsText())
                     assertEquals(2, afterDeletion.features.count { it.properties.eventType == "pothole" })
+                    fun eraseInstallation(): Long = pool.connection.use { connection ->
+                        connection.prepareStatement("SELECT bumpmap_erase_installation_observations(?)").use {
+                            it.setObject(1, installations[0])
+                            it.executeQuery().use { rows ->
+                                check(rows.next())
+                                rows.getLong(1)
+                            }
+                        }
+                    }
+                    assertEquals(7L, eraseInstallation())
+                    assertEquals(0L, eraseInstallation())
+                    val afterErasure = Json.decodeFromString<MapObservationPage>(client.get(detailedPath).bodyAsText())
+                    assertEquals(2, afterErasure.features.single { it.properties.kind == "segment" }.properties.passages)
                     assertEquals(HttpStatusCode.OK, client.get("/v1/public/map/statistics?level=city").status)
                     assertEquals(HttpStatusCode.OK, client.get("/v1/public/map/route/config").status)
                 }

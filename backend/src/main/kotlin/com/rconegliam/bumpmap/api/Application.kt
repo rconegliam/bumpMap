@@ -49,6 +49,7 @@ fun main() {
     require(token.length >= 32) { "BUMPMAP_API_TOKEN must be at least 32 characters" }
     val archiveLimit = env["BUMPMAP_ARCHIVE_MAX_BYTES"]?.toLong() ?: DEFAULT_ARCHIVE_MAX_BYTES
     require(archiveLimit > 0) { "BUMPMAP_ARCHIVE_MAX_BYTES must be positive" }
+    val registrationsPerHour = env["BUMPMAP_REGISTRATIONS_PER_HOUR"]?.toInt() ?: DEFAULT_REGISTRATIONS_PER_HOUR
     val routingProvider = OsrmRoutingProvider.fromEnvironment(env)
     ObjectRecordingArchive.fromEnvironment(env).use { archive ->
         databasePool(env).use { pool ->
@@ -57,7 +58,7 @@ fun main() {
             embeddedServer(Netty, host = "0.0.0.0", port = env["PORT"]?.toInt() ?: 8080) {
                 bumpMapApi(
                     ObservationStore(pool), RecordingStore(pool, archiveLimit), token,
-                    env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool),
+                    env["BUMPMAP_MAP_READ_TOKEN"], routingProvider, InstallationStore(pool, registrationsPerHour),
                     AdSense.fromEnvironment(env),
                 )
             }.start(wait = true)
@@ -238,13 +239,13 @@ internal fun Application.bumpMapApi(
                         call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
                         return@post
                     }
-                    if (installationId != null) {
+                    val recording = if (installationId != null) {
                         val installationStore = checkNotNull(installations)
                         val recordingId = batch.features.map { it.properties.recordingId }.distinct()
                             .singleOrNull()?.let(::parseId)
-                        val owns = recordingId != null &&
-                            installationStore.ownsRecording(installationId, recordingId, checkNotNull(summaryTrip))
-                        if (!owns) {
+                        if (recordingId == null ||
+                            !installationStore.ownsRecording(installationId, recordingId, checkNotNull(summaryTrip))
+                        ) {
                             call.respond(HttpStatusCode.Forbidden, ApiError("recording_not_owned"))
                             return@post
                         }
@@ -252,8 +253,9 @@ internal fun Application.bumpMapApi(
                             call.respond(HttpStatusCode.TooManyRequests, ApiError("installation_upload_limit"))
                             return@post
                         }
-                    }
-                    if (withContext(Dispatchers.IO) { store.save(batch.features) }) {
+                        OwnedRecording(recordingId, installationId)
+                    } else null
+                    if (withContext(Dispatchers.IO) { store.save(batch.features, recording) }) {
                         call.respond(AcceptedObservations(batch.features.size))
                     } else {
                         call.respond(HttpStatusCode.Conflict, ApiError("observation_id_conflict"))

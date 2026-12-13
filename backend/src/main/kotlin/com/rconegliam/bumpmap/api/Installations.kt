@@ -18,7 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
-private const val REGISTRATIONS_PER_HOUR = 300
+internal const val DEFAULT_REGISTRATIONS_PER_HOUR = 300
 private const val REQUESTS_PER_DAY = 8_000
 private const val BYTES_PER_DAY = 128L * 1024 * 1024
 private const val REGISTRATION_LOCK = 1_408_937_612
@@ -58,7 +58,14 @@ internal fun Route.installationRoutes(store: InstallationStore) {
 
 internal enum class InstallationResult { REGISTERED, CONFLICT, LIMITED }
 
-internal class InstallationStore(private val database: DataSource) {
+internal class InstallationStore(
+    private val database: DataSource,
+    private val registrationsPerHour: Int = DEFAULT_REGISTRATIONS_PER_HOUR,
+) {
+    init {
+        require(registrationsPerHour > 0) { "BUMPMAP_REGISTRATIONS_PER_HOUR must be positive" }
+    }
+
     fun register(id: UUID, token: String): InstallationResult = database.connection.use { connection ->
         connection.autoCommit = false
         connection.prepareStatement("SELECT pg_advisory_xact_lock(?)").use { lock ->
@@ -82,7 +89,7 @@ internal class InstallationStore(private val database: DataSource) {
         ).use {
             it.setObject(1, id)
             it.setBytes(2, digest)
-            it.setInt(3, REGISTRATIONS_PER_HOUR)
+            it.setInt(3, registrationsPerHour)
             when {
                 it.executeUpdate() == 1 -> InstallationResult.REGISTERED
                 findInstallation(connection, digest) != null -> InstallationResult.CONFLICT

@@ -1,4 +1,4 @@
-# BumpMap pilot routing
+# BumpMap car routing
 
 OSRM computes car routes over the pilot road graph. The graph covers Barueri,
 São Paulo and nearby roads that can connect points in the two cities. It uses
@@ -21,6 +21,30 @@ docker build -t bumpmap-routing routing
 docker run --rm -p 127.0.0.1:5000:5000 bumpmap-routing
 curl 'http://127.0.0.1:5000/route/v1/driving/-46.87568,-23.51014;-46.84721,-23.49797?geometries=geojson'
 ```
+
+## Brazil graph
+
+Download a dated national OSM extract and check its publisher checksum. Keep a
+record of the source, timestamp and checksum with the graph. Build on a machine
+with enough memory and disk for the intermediate files and the final graph.
+Run the build outside the routing service:
+
+```sh
+OSRM_THREADS=6 routing/prepare-brazil.sh /data/verified-brazil.osm.pbf /data/brazil-graph
+(cd /data/brazil-graph && sha256sum -c SHA256SUMS)
+docker build -f routing/Dockerfile.brazil -t bumpmap-routing:brazil /data/brazil-graph
+docker run --rm -p 127.0.0.1:15001:5000 bumpmap-routing:brazil
+```
+
+Check a route in each region, a long interstate route and a pair of unconnected
+roads. Check memory use while serving multiple routes. Deploy the tested image
+to a separate private service, or use the same OSRM version with the verified
+graph mounted read-only at `/data` when the graph requires its own storage.
+Point the API to the new service only after those checks. A starting
+configuration for the private national service is
+`BUMPMAP_ROUTING_MAX_DISTANCE_KM=5000` and
+`BUMPMAP_ROUTING_CONCURRENCY=4`. Revert the API routing URL and limits to
+switch back to the pilot graph.
 
 ## OpenStreetMap data
 
