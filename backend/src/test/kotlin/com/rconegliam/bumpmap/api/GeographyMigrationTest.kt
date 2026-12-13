@@ -105,10 +105,57 @@ class GeographyMigrationTest {
                 assertNotNull(nearbyWay(connection, -46.876, -23.511), "Barueri")
                 assertNotNull(nearbyWay(connection, -46.634, -23.550), "São Paulo")
                 assertNotNull(nearbyWay(connection, -43.175, -22.914), "Rio de Janeiro")
-                assertNull(nearbyWay(connection, -47.061, -22.906), "Campinas is outside loaded road coverage")
+                assertNull(nearbyWay(connection, -47.93, -19.75), "Uberaba is outside loaded road coverage")
 
                 assertEquals(56, allValid(connection, "map_admin_areas", "MULTIPOLYGON"))
                 assertTrue(allValid(connection, "map_street_ways", "LINESTRING") > 99_324)
+            }
+        }
+    }
+
+    @Test
+    fun backfillsCasteloBrancoWithoutPublishingHeldRecordings() {
+        databasePool(System.getenv()).use { pool ->
+            migrate(pool)
+            val schema = "highway_upgrade_" + UUID.randomUUID().toString().replace("-", "")
+            val original = pool.dataSource as PGSimpleDataSource
+            val database = PGSimpleDataSource().apply {
+                setURL(original.getURL())
+                user = original.user
+                password = original.password
+                currentSchema = "$schema,public"
+            }
+            fun flyway() = Flyway.configure().dataSource(database).defaultSchema(schema)
+            val trip = UUID.randomUUID().toString()
+            val held = UUID.randomUUID().toString()
+            val box = BoundingBox(-47.07, -23.45, -47.06, -23.43)
+            fun segment(recording: String, speed: Double) = Observation(
+                "Feature", UUID.randomUUID().toString(),
+                Json.decodeFromString("""{"type":"LineString","coordinates":[[-47.0644787,-23.4405432],[-47.0636769,-23.4415871]]}"""),
+                ObservationProperties(
+                    kind = "segment", speedKmh = speed, roughness = 0.7,
+                    recordingId = recording, potholes = 0, speedBumps = 0,
+                ),
+            )
+            try {
+                flyway().target("17").load().migrate()
+                val store = ObservationStore(database)
+                val drive = segment(trip, 100.0)
+                assertTrue(store.save(listOf(drive, segment(held, 220.0), segment(held, 230.0), segment(held, 80.0))))
+                assertTrue(store.publicMap(box, null).features.isEmpty())
+
+                flyway().target("18").load().migrate()
+
+                val properties = store.publicMap(box, null).features.single().properties
+                assertEquals("segment", properties.kind)
+                assertEquals(100.0, properties.speedKmh)
+                assertEquals(1, properties.passages)
+                assertTrue(store.save(listOf(drive)))
+                assertEquals(properties, store.publicMap(box, null).features.single().properties)
+            } finally {
+                pool.connection.use { connection ->
+                    connection.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") }
+                }
             }
         }
     }
