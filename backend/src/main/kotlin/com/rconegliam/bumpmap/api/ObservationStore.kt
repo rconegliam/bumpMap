@@ -15,6 +15,10 @@ internal class ObservationStore(private val database: DataSource) {
 
     fun publicMap(box: BoundingBox, after: UUID?): MapObservationPage = database.readPublicMap(box, after)
 
+    fun publicTile(key: TileKey): ByteArray = database.readPublicTile(key)
+
+    fun places(): List<Place> = database.readPlaces()
+
     fun municipalDashboard(city: String) = database.readMunicipalDashboard(city)
 
     fun save(features: List<Observation>, recording: OwnedRecording? = null): Boolean {

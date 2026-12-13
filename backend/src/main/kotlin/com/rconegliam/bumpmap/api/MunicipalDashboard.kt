@@ -8,12 +8,20 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import javax.sql.DataSource
 import kotlinx.serialization.json.Json
+import java.text.Collator
+import java.util.Locale
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 private const val DEFAULT_CITY = "BR-SP-3505708"
 private val cityId = Regex("[A-Za-z0-9-]{1,40}")
 
-internal fun Route.municipalDashboardRoutes(store: ObservationStore, reads: PublicReads) {
+internal fun Route.municipalDashboardRoutes(store: ObservationStore, reads: PublicReads, places: PlaceIndex) {
     get("/v1/public/map/municipal") {
         call.response.header(HttpHeaders.CacheControl, "no-store")
         call.response.header("X-Content-Type-Options", "nosniff")
@@ -22,13 +30,30 @@ internal fun Route.municipalDashboardRoutes(store: ObservationStore, reads: Publ
             call.respond(HttpStatusCode.BadRequest, ApiError("invalid_city"))
             return@get
         }
-        val result = reads.run(call) { MunicipalResult(store.municipalDashboard(city)) } ?: return@get
+        val result = reads.run(call) {
+            MunicipalResult(store.municipalDashboard(city)?.let { withMeasuredCities(it.jsonObject, places) })
+        } ?: return@get
         if (result.data == null) call.respond(HttpStatusCode.NotFound, ApiError("unknown_city"))
         else call.respond(result.data)
     }
 }
 
 private data class MunicipalResult(val data: JsonElement?)
+
+/** Lists measured cities plus the selected one so the selector stays small with nationwide boundaries. */
+private fun withMeasuredCities(dashboard: JsonObject, places: PlaceIndex): JsonObject {
+    val city = dashboard.getValue("city").jsonObject
+    val selected = buildJsonObject {
+        put("id", city.getValue("id"))
+        put("name", city.getValue("name"))
+    }
+    val measured = places.measuredCities().map { buildJsonObject { put("id", it.id); put("name", it.name) } }
+    val cities = (measured + selected).distinctBy { it.getValue("id") }
+        .sortedWith(compareBy<JsonObject, String>(Collator.getInstance(Locale.forLanguageTag("pt-BR"))) {
+            it.getValue("name").jsonPrimitive.content
+        }.thenBy { it.getValue("id").jsonPrimitive.content })
+    return JsonObject(dashboard + ("cities" to JsonArray(cities)))
+}
 
 internal fun DataSource.readMunicipalDashboard(city: String): JsonElement? =
     connection.use { connection ->
@@ -131,8 +156,6 @@ private val municipalSql = """
     )
     SELECT jsonb_build_object(
         'city', jsonb_build_object('id', city.id, 'name', city.name),
-        'cities', (SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY name, id)
-                   FROM map_admin_areas WHERE level = 'city'),
         'bounds', jsonb_build_array(ST_XMin(city.geom), ST_YMin(city.geom), ST_XMax(city.geom), ST_YMax(city.geom)),
         'summary', jsonb_build_object(
             'km', COALESCE((SELECT SUM(ST_Length(geometry::geography)) / 1000 FROM measurements WHERE segment), 0),

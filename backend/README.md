@@ -13,6 +13,11 @@ in a private S3-compatible bucket. The website and current Android client read t
 | POST | `/v1/observations` | Accepts a GeoJSON FeatureCollection with 1 to 100 observations and returns the accepted count |
 | GET | `/v1/observations?bbox=west,south,east,north` | Returns up to 500 intersecting features in a GeoJSON FeatureCollection |
 | GET | `/v1/public/map/observations?bbox=west,south,east,north` | Returns up to 500 aggregated road and obstacle features |
+| GET | `/v1/public/map/tiles.json` | TileJSON 3.0.0 for the public map tiles |
+| GET | `/v1/public/map/tiles/{z}/{x}/{y}.mvt` | Mapbox Vector Tile (z 0–16); layers `coverage` (z ≤ 9), `roads` and `events` (z ≥ 11) |
+| GET | `/v1/public/map/tiles/{z}/{x}/{y}.geojson` | The same tile as a GeoJSON FeatureCollection with `tile` and `truncated` |
+| GET | `/v1/public/map/places?q=&level=country\|state\|city&limit=8&lang=en` | Searches countries, states and municipalities by name, accent-insensitive, with an optional final state code |
+| GET | `/v1/public/map/places/{id}` | Returns one place with its bounding box and whether it has measurements |
 | GET | `/v1/public/map/statistics?level=city&sort=coverage&limit=20&offset=0` | Returns statistics or ranked results for measured cities, states, countries or streets |
 | GET | `/v1/public/map/route?from=lon,lat&to=lon,lat` | Calculates a car route between two points in the pilot area |
 | GET | `/v1/public/map/route/config` | Reports whether routing is enabled and whether the provider is external |
@@ -37,6 +42,21 @@ coordinates and no trip metadata.
 ## Pilot map
 
 The site and current Android app use `/v1/public/map` without a read token.
+
+Public map tiles use canonical XYZ keys so CDNs and browsers can cache them.
+Zoom 0–9 tiles contain only `coverage` points: a 16 × 16 grid per tile that
+summarizes measured road features (`roads`, `measured_km`, km-weighted
+`penalty_points`, `map_quality`, `potholes`, `speed_bumps`). Unmeasured roads are
+never included. Zoom 10–13 tiles contain simplified measured lines, zoom 14–16
+tiles contain full detail, and events start at zoom 11. Line and event
+properties match the bbox endpoint, without `recording_id`. GeoJSON tiles hold
+at most 5,000 features per type and set `truncated` when the limit is hit.
+Responses send `Cache-Control: public` (300 s for coverage, 60 s otherwise,
+`stale-while-revalidate=600`), an `ETag`, and 304 for `If-None-Match`; the
+server also keeps an in-memory LRU of 2,048 tiles. Invalid keys return 404
+`invalid_tile`. The bbox endpoint is unchanged for older clients.
+Place search reads `map_admin_areas` into memory and refreshes it every 10
+minutes, so newly measured places can take up to that long to show as measured.
 PostGIS builds the map summaries when observations arrive and backfills existing
 observations during migration. It matches segment midpoints and obstacle
 positions to the nearest way in the pilot OpenStreetMap snapshot within 35 metres.
@@ -192,7 +212,7 @@ The public municipal dashboard is at `/painel`; its print-ready report is at
 `/painel/relatorio` (choose **Print / save PDF** in the browser). Both pages
 accept an optional `city` geography ID and `lang=en`. The public
 `/v1/public/map/municipal` API defaults to Barueri and returns the city
-selector options, summary, ranked tables and city-assigned map features.
+selector options (measured cities plus the selected city; use place search to find others), summary, ranked tables and city-assigned map features.
 Distance includes repeat measurements; trip counts deduplicate recording IDs.
 Rankings use the public map's scoring rules and the full history of observations
 assigned to the city. A measured line is assigned by its midpoint. A line that
