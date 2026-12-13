@@ -114,7 +114,7 @@ internal class TileCache(
         } else entry.tile
     }
 
-    fun put(key: TileKey, tile: Tile) = synchronized(entries) {
+    fun put(key: TileKey, tile: Tile): Unit = synchronized(entries) {
         entries.remove(key)?.let { bytes -= it.tile.bytes.size }
         if (tile.bytes.size > maxBytes) return
         entries[key] = Entry(tile, clock() + key.maxAgeSeconds * 1000L)

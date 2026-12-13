@@ -46,14 +46,15 @@ The site and current Android app use `/v1/public/map` without a read token.
 Public map tiles use canonical XYZ keys so CDNs and browsers can cache them.
 Zoom 0–9 tiles contain only `coverage` points: a 16 × 16 grid per tile that
 summarizes measured road features (`roads`, `matched_road_km`, km-weighted
-`penalty_points`, `map_quality`, `potholes`, `speed_bumps`). Unmeasured roads are
+`penalty_points`, `map_quality`, `potholes`, `speed_bumps`). The length is the
+full extent of the OpenStreetMap ways associated with measurements. Unmeasured roads are
 never included. Zoom 10–13 tiles contain simplified measured lines, zoom 14–16
 tiles contain full detail, and events start at zoom 11. Line and event
 properties match the bbox endpoint, without `recording_id`. GeoJSON tiles hold
 at most 5,000 features per type and set `truncated` when the limit is hit.
 Responses send `Cache-Control: public` (300 s for coverage, 60 s otherwise,
 `stale-while-revalidate=600`), an `ETag`, and 304 for `If-None-Match`; the
-server also keeps an in-memory LRU of 2,048 tiles. Invalid keys return 404
+server also keeps an in-memory LRU limited to 2,048 tiles and 32 MiB of tile payloads. Invalid keys return 404
 `invalid_tile`. The bbox endpoint is unchanged for older clients.
 Place search reads `map_admin_areas` into memory and refreshes it every 10
 minutes, so newly measured places can take up to that long to show as measured.
