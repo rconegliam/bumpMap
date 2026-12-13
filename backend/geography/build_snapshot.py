@@ -65,9 +65,11 @@ def load_areas(cache, areas=AREAS):
 
 
 class NamedWays(osmium.SimpleHandler):
-    def __init__(self, cities):
+    def __init__(self, cities, highways=HIGHWAYS, allow_ref=False):
         super().__init__()
         self.cities = cities
+        self.highways = highways
+        self.allow_ref = allow_ref
         self.bounds = {key: geom.bounds for key, geom in cities.items()}
         for geom in cities.values():
             shapely.prepare(geom)
@@ -77,7 +79,9 @@ class NamedWays(osmium.SimpleHandler):
 
     def way(self, way):
         name = way.tags.get("name", "").strip()
-        if not name or way.tags.get("highway") not in HIGHWAYS or way.tags.get("area") == "yes":
+        if self.allow_ref and not name:
+            name = way.tags.get("ref", "").strip()
+        if not name or way.tags.get("highway") not in self.highways or way.tags.get("area") == "yes":
             return
         access = next(
             (way.tags[key] for key in ("motorcar", "motor_vehicle", "vehicle", "access") if key in way.tags),
