@@ -145,6 +145,18 @@ Geofabrik download was much slower on the same VM; it was not needed for
 this release. The national build's disk-backed OSM node index occupied
 about 5.2 GiB. The 5,599-row administrative archive is 334,898,390 bytes.
 
+The **full import** took 8m13s on a local PostgreSQL 17.5 / PostGIS 3.5.2
+database upgraded from the V18 baseline. It inserted 6,281,878 new ways,
+enriched 54,510 existing refs and kept 240 baseline ways absent from the
+new extract. The final road and administrative tables (including indexes
+and TOAST) occupied 3,562,405,888 and 367,099,904 bytes respectively.
+The cluster generated about 10.6 GB of cumulative WAL during the import;
+allow headroom for retained WAL and replicas in addition to table growth.
+All 5,599 administrative polygons were valid. The eight-observation
+rematch inserted three matches and published zero held samples. These
+are local measurements, not a forecast for a shared database or a
+multi-driver load test.
+
 In a PostgreSQL 17.5 / PostGIS 3.5.2 clone of the V18 baseline, an
 import of **all IBGE boundaries plus a Roraima road sample** took 40s
 including checksum validation and an eight-observation rematch. The
