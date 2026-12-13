@@ -1,4 +1,5 @@
 import { messages } from "./messages.js";
+import { createPlaceSearch } from "./place-search.js";
 import { addObservationLayers, colors, source, styleUrl } from "./observation-layers.js";
 import { sortableHeading } from "./table-sort.js";
 
@@ -49,6 +50,7 @@ let map;
 let popup;
 let mapReady = false;
 let mapStarted = false;
+let citySearch;
 const generatedAt = new Date();
 const tableSorts = new Map();
 
@@ -76,6 +78,7 @@ function url(path) {
 
 function translate() {
     document.documentElement.lang = language;
+    citySearch?.setLanguage(language);
     for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
     for (const node of document.querySelectorAll("[data-label]")) node.setAttribute("aria-label", t(node.dataset.label));
     for (const button of document.querySelectorAll("[data-language]")) {
@@ -315,5 +318,13 @@ for (const button of document.querySelectorAll("[data-language]")) button.addEve
     }
 });
 byId("municipal-print").addEventListener("click", () => window.print());
+citySearch = createPlaceSearch({
+    root: byId("municipal-search"), t, language, level: "city", labelKey: "searchCity",
+    onSelect: place => {
+        selected = place.id;
+        history.replaceState(null, "", url(location.pathname));
+        load();
+    },
+});
 translate();
 load();

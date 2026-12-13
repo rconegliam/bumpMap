@@ -130,9 +130,12 @@ internal fun Application.bumpMapApi(
         mapStatisticsRoutes(store)
         routingRoutes(routingProvider)
         val publicReads = PublicReads()
+        val places = PlaceIndex(store::places)
         publicMapRoutes(store, publicReads)
+        publicTileRoutes(store, publicReads)
+        publicPlaceRoutes(places, publicReads)
         mapStatisticsRoutes(store, publicReads)
-        municipalDashboardRoutes(store, publicReads)
+        municipalDashboardRoutes(store, publicReads, places)
         routingRoutes(routingProvider, public = true)
         installations?.let(::installationRoutes)
         get("/health") {

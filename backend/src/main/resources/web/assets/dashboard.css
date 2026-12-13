@@ -4,6 +4,9 @@
 .city-control { display: grid; gap: .25rem; font-weight: 700; font-size: .88rem; }
 .city-control select, .action, #municipal-status button { font: inherit; border: 1px solid var(--edge); border-radius: .55rem; padding: .55rem .8rem; background: white; color: var(--ink); }
 .city-control select { min-width: 12rem; }
+.city-search { min-width: min(100%, 18rem); margin: 0; }
+.city-search label { font-size: .88rem; }
+.city-search input { padding: .55rem .8rem; border-radius: .55rem; }
 .action { text-decoration: none; background: var(--accent); border-color: var(--accent); color: white; font-weight: 700; }
 #municipal-back { background: white; color: var(--accent); }
 .dashboard-section { background: white; border: 1px solid var(--edge); border-radius: .9rem; padding: clamp(.85rem, 2vw, 1.35rem); margin-bottom: 1rem; }
