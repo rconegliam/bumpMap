@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,7 +86,12 @@ internal fun RecordingButton(isRecording: Boolean, modifier: Modifier = Modifier
         AlertDialog(
             onDismissRequest = { showDisclosure = false },
             title = { Text(stringResource(R.string.record_disclosure_title)) },
-            text = { Text(stringResource(R.string.record_disclosure_body)) },
+            text = {
+                Text(
+                    stringResource(R.string.record_disclosure_body),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     recordingPreferences.edit().putBoolean(RECORDING_DISCLOSURE_ACKNOWLEDGED, true).apply()
