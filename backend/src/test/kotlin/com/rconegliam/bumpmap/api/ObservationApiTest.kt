@@ -31,6 +31,8 @@ class ObservationApiTest {
         val otherToken = "b".repeat(64)
         val legacyToken = "synthetic-token-for-local-tests-only"
         val recordingId = UUID.nameUUIDFromBytes("$installation/$tripName".encodeToByteArray())
+        val untrimmedTripName = tripName.replace("trimmed_", "")
+        val untrimmedRecordingId = UUID.nameUUIDFromBytes("$installation/$untrimmedTripName".encodeToByteArray())
         val ids = List(3) { UUID.randomUUID().toString() }
         val segment = """
             {"type":"Feature","id":"${ids[0]}",
@@ -75,23 +77,28 @@ class ObservationApiTest {
                             bearerAuth(credential)
                             contentType(ContentType.Application.Json)
                             setBody("""{"type":"FeatureCollection","features":[${features.joinToString()}]}""")
-                        }.status
+                    }
 
                     assertEquals(HttpStatusCode.NoContent, register(installation, token))
                     assertEquals(HttpStatusCode.NoContent, register(otherInstallation, otherToken))
-                    assertEquals(HttpStatusCode.BadRequest, submit(0, token, segment, name = tripName.replace("trimmed_", "")))
+                    val untrimmed = submit(
+                        0, token, segment.replace(recordingId.toString(), untrimmedRecordingId.toString()),
+                        name = untrimmedTripName,
+                    )
+                    assertEquals(HttpStatusCode.BadRequest, untrimmed.status)
+                    assertEquals("invalid_observations", Json.decodeFromString<ApiError>(untrimmed.bodyAsText()).error)
                     assertEquals(HttpStatusCode.Forbidden, client.put("/v1/recordings/$recordingId/csv/0?parts=1&name=trip.csv") {
                         bearerAuth(token)
                         contentType(ContentType.Application.OctetStream)
                         setBody(byteArrayOf(1))
                     }.status)
-                    assertEquals(HttpStatusCode.Forbidden, submit(0, otherToken, segment))
-                    assertEquals(HttpStatusCode.Forbidden, submit(0, legacyToken, segment))
-                    assertEquals(HttpStatusCode.OK, submit(0, token, segment))
-                    assertEquals(HttpStatusCode.OK, submit(0, token, segment))
-                    assertEquals(HttpStatusCode.Conflict, submit(0, token, segment.replace("36.0", "35.0")))
+                    assertEquals(HttpStatusCode.Forbidden, submit(0, otherToken, segment).status)
+                    assertEquals(HttpStatusCode.Forbidden, submit(0, legacyToken, segment).status)
+                    assertEquals(HttpStatusCode.OK, submit(0, token, segment).status)
+                    assertEquals(HttpStatusCode.OK, submit(0, token, segment).status)
+                    assertEquals(HttpStatusCode.Conflict, submit(0, token, segment.replace("36.0", "35.0")).status)
                     val secondSegment = segment.replace(ids[0], ids[1]).replace("36.0", "44.0")
-                    assertEquals(HttpStatusCode.OK, submit(1, token, secondSegment, event))
+                    assertEquals(HttpStatusCode.OK, submit(1, token, secondSegment, event).status)
                     val response = client.get("/v1/public/map/observations?bbox=$bbox")
                     val map = Json.decodeFromString<MapObservationPage>(response.bodyAsText())
                     val road = map.features.single { it.properties.kind == "segment" }.properties
