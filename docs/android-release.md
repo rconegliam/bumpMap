@@ -40,6 +40,10 @@ tokens in the repo or on the command line.
 
 ## Review and rollout
 
+- Copy the bilingual listing, store fields and review notes from
+  [Google Play listing](google-play-listing.md). Verify both
+  [privacy](https://bumpmap.coneglis.com/privacidade) and
+  [support](https://bumpmap.coneglis.com/suporte) pages on the deployed domain.
 - Declare the **location foreground service** in Play Console. Supply a review
   video showing a visible, user-initiated trip, its ongoing notification and
   stop action, and continued measurement with the screen off. The app requests

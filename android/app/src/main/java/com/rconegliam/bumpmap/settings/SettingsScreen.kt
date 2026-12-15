@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -109,9 +110,11 @@ private fun PrivacySupportSettings() {
 @Composable
 private fun PrivacySupportDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val reference = remember(context) { RecordingSync.supportReference(context) }
     val referenceLabel = stringResource(R.string.privacy_support_reference)
     var copied by remember { mutableStateOf(false) }
+    var policyError by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -123,6 +126,12 @@ private fun PrivacySupportDialog(onDismiss: () -> Unit) {
             ) {
                 Text(stringResource(R.string.privacy_support_guidance))
                 Text(stringResource(R.string.privacy_support_credential_warning))
+                TextButton(onClick = {
+                    policyError = runCatching { uriHandler.openUri("https://bumpmap.coneglis.com/privacidade") }.isFailure
+                }) { Text(stringResource(R.string.privacy_support_policy)) }
+                if (policyError) {
+                    Text(stringResource(R.string.about_website_error), color = MaterialTheme.colorScheme.error)
+                }
                 Text(referenceLabel, style = MaterialTheme.typography.labelLarge)
                 Text(reference ?: stringResource(R.string.privacy_support_unavailable))
                 if (copied) {

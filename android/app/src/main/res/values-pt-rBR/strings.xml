@@ -76,6 +76,10 @@
 
     <string name="settings_language">Idioma</string>
     <string name="privacy_support_title">Privacidade e suporte</string>
+    <string name="privacy_support_policy">Política de privacidade e contato</string>
+    <string name="record_disclosure_title">Localização durante a viagem</string>
+    <string name="record_disclosure_body">O BumpMap usa a localização precisa e os sensores de movimento para medir a qualidade das vias durante a gravação, inclusive com a tela apagada. O BumpMap envia as medições ao servidor para compor o mapa público. O resumo enviado exclui pelo menos os primeiros e os últimos 200 metros medidos da viagem.</string>
+    <string name="record_disclosure_continue">Continuar</string>
     <string name="privacy_support_reference">Referência de suporte</string>
     <string name="privacy_support_guidance">Use esta referência somente ao falar com o suporte do BumpMap para gerenciar suas contribuições ou solicitar a exclusão delas.</string>
     <string name="privacy_support_credential_warning">Nunca envie sua credencial de instalação ou seu token a ninguém, nem ao suporte.</string>

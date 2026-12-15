@@ -74,6 +74,10 @@
 
     <string name="settings_language">Language</string>
     <string name="privacy_support_title">Privacy and support</string>
+    <string name="privacy_support_policy">Privacy policy and contact</string>
+    <string name="record_disclosure_title">Location during a drive</string>
+    <string name="record_disclosure_body">BumpMap uses precise location and motion sensors to measure road quality while you record, including when the screen is off. BumpMap sends measurements to its server to build the public road map. The uploaded summary omits at least the first and last 200 metres measured on each drive.</string>
+    <string name="record_disclosure_continue">Continue</string>
     <string name="privacy_support_reference">Support reference</string>
     <string name="privacy_support_guidance">Use this reference only when contacting BumpMap support to manage or request deletion of your contributions.</string>
     <string name="privacy_support_credential_warning">Never send your installation credential or token to anyone, including support.</string>
