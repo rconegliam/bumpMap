@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +41,7 @@ import com.rconegliam.bumpmap.R
 import com.rconegliam.bumpmap.detection.RoadQuality
 import com.rconegliam.bumpmap.detection.color
 import com.rconegliam.bumpmap.detection.labelRes
+import com.rconegliam.bumpmap.map.MapTarget
 import com.rconegliam.bumpmap.sync.PilotMapApi
 import com.rconegliam.bumpmap.ui.currentLocale
 import com.google.gson.JsonParseException
@@ -60,6 +60,7 @@ import kotlinx.coroutines.withContext
 internal fun MunicipalReportScreen(
     selectedCity: String?,
     onCitySelected: (String) -> Unit,
+    onOpenOnMap: (MapTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var retry by remember { mutableStateOf(0) }
@@ -110,6 +111,7 @@ internal fun MunicipalReportScreen(
         item {
             ReportHeading(stringResource(R.string.report_title))
             if (city != null) CityPicker(city, cities, onCitySelected)
+            OpenOnMap(MapTarget.bounds(loaded?.bounds, 12.0), onOpenOnMap)
         }
         if (loaded == null) {
             item {
@@ -169,31 +171,30 @@ internal fun MunicipalReportScreen(
                 itemsIndexed(loaded.streets) { index, street ->
                     RankingCard(index, street.name, number.format(street.penalty), street.potholes, street.speedBumps) {
                         Text(stringResource(R.string.report_segment_count, number.format(street.segments)))
+                        OpenOnMap(MapTarget.bounds(street.bounds, 16.0), onOpenOnMap)
                     }
                 }
             } else {
                 if (loaded.segments.isEmpty()) item { Text(stringResource(R.string.report_empty)) }
                 itemsIndexed(loaded.segments) { index, segment ->
-                    val uriHandler = LocalUriHandler.current
                     RankingCard(index, segment.name, number.format(segment.penalty), segment.potholes, segment.speedBumps) {
                         RoadQuality.entries.firstOrNull { it.code == segment.quality }?.let { quality ->
                             Text(stringResource(quality.labelRes))
                         }
                         Text(stringResource(R.string.report_segment_passages, number.format(segment.passages)))
-                        TextButton(onClick = {
-                            val latitude = segment.latitude
-                            val longitude = segment.longitude
-                            val url = "https://www.openstreetmap.org/?mlat=$latitude&mlon=$longitude" +
-                                "#map=18/$latitude/$longitude"
-                            runCatching {
-                                uriHandler.openUri(url)
-                            }
-                        }) {
-                            Text(stringResource(R.string.report_segment_location))
-                        }
+                        OpenOnMap(MapTarget.point(segment.latitude, segment.longitude, 17.5), onOpenOnMap)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OpenOnMap(target: MapTarget?, onOpenOnMap: (MapTarget) -> Unit) {
+    if (target != null) {
+        TextButton(onClick = { onOpenOnMap(target) }) {
+            Text(stringResource(R.string.report_segment_location))
         }
     }
 }

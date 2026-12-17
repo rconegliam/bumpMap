@@ -115,7 +115,7 @@
     <string name="report_top_streets">Ruas com maior penalidade média</string>
     <string name="report_segment_count">Trechos · %1$s</string>
     <string name="report_segment_passages">Passagens · %1$s</string>
-    <string name="report_segment_location">Ver no OpenStreetMap</string>
+    <string name="report_segment_location">Ver no mapa</string>
     <string name="report_rank">%1$d. %2$s</string>
     <string name="report_penalty">Penalidade · %1$s</string>
     <string name="report_empty">Ainda não há medições para classificar.</string>

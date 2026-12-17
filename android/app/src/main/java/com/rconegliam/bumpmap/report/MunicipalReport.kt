@@ -9,6 +9,7 @@ internal data class MunicipalReport(
     val summary: MunicipalSummary,
     val segments: List<RankedSegment>,
     val streets: List<RankedStreet>,
+    val bounds: List<Double>? = null,
 )
 
 internal data class ReportCity(val id: String, val name: String)
@@ -46,4 +47,5 @@ internal data class RankedStreet(
     val segments: Long,
     val potholes: Long,
     @SerializedName("speed_bumps") val speedBumps: Long,
+    val bounds: List<Double>? = null,
 )

@@ -2,10 +2,12 @@ import { messages } from "./messages.js";
 import { createRoutePlanner } from "./routes.js";
 import { createStatistics } from "./statistics.js";
 import { addObservationLayers, isEvent, isSegment, source, styleUrl } from "./observation-layers.js";
+import { focusMap, targetFromSearch } from "./map-target.js";
 
 const quality = new Set(["good", "fair", "poor", "bad"]);
 const eventTypes = new Set(["pothole", "speed_bump"]);
 const pilotBounds = [[-46.89, -23.60], [-46.61, -23.48]];
+const placeZoom = { street: 16, city: 12, state: 12, country: 12 };
 const maxBoxSpan = 1;
 const maxPages = 20;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -20,13 +22,14 @@ const localeButtons = document.querySelectorAll("[data-language]");
 const tabs = [...document.querySelectorAll("[role=tab][data-view]")];
 const mapAbout = document.querySelector("#map-about");
 const statisticsRoot = document.createElement("div");
-const statistics = createStatistics(statisticsRoot);
+const statistics = createStatistics(statisticsRoot, { onSelectPlace: selectPlace });
 
 let language = "pt-BR";
 let activeView = "map";
 let map;
 let routePlanner;
 let mapReady = false;
+let mapTarget = targetFromSearch(location.search);
 let filter = "all";
 let selected;
 let popup;
@@ -261,6 +264,20 @@ function addSpeedLayer() {
     });
 }
 
+function selectPlace(item, level) {
+    mapTarget = { bounds: item.bounds, maxZoom: placeZoom[level] };
+    switchView("map");
+    tabs.find(tab => tab.dataset.view === "map").focus({ preventScroll: true });
+    document.getElementById("map").scrollIntoView({ block: "nearest" });
+}
+
+function applyMapTarget() {
+    if (!mapReady || activeView !== "map" || !mapTarget) return;
+    const target = mapTarget;
+    mapTarget = null;
+    focusMap(map, target, 24);
+}
+
 function initMap() {
     if (!window.maplibregl) {
         showStatus("mapError", true);
@@ -294,6 +311,7 @@ function initMap() {
         routePlanner.setLanguage(language);
         updateLayers();
         updateMapLabels();
+        applyMapTarget();
         loadViewport();
     });
     map.on("movestart", () => {
@@ -334,6 +352,7 @@ function switchView(view) {
     if (view === "map") {
         statistics.hide();
         map?.resize();
+        applyMapTarget();
         loadViewport();
     } else {
         cancelRequest();

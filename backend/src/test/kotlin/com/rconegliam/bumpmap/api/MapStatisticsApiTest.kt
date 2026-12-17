@@ -75,6 +75,7 @@ class MapStatisticsApiTest {
             assertEquals(56.4, alpha.averageSpeedKmh, 0.00001)
             assertEquals(1L, alpha.potholes)
             assertEquals(2L, alpha.speedBumps)
+            assertEquals(listOf(0.0, 0.0, 0.01, 0.02), alpha.bounds)
 
             val mapResponse = client.get("/v1/map/observations?bbox=-0.05,-0.05,0.1,0.1") {
                 bearerAuth(READ_TOKEN)
@@ -94,12 +95,14 @@ class MapStatisticsApiTest {
             assertEquals("Testland", state.country)
             assertEquals(8L, state.segmentCount)
             assertEquals(69.0 / 8, state.averagePenaltyPoints)
+            assertEquals(listOf(-0.01, -0.01, 0.03, 0.03), state.bounds)
 
             val country = client.statistics("level=country").items.single()
             assertEquals("XT", country.id)
             assertEquals("Testland", country.country)
             assertEquals(9L, country.segmentCount)
             assertEquals(9 * MEASURED_KM, country.observedKm, 0.00001)
+            assertEquals(listOf(-0.02, -0.02, 0.04, 0.04), country.bounds)
         }
     }
 
@@ -148,6 +151,7 @@ class MapStatisticsApiTest {
             assertEquals(3 * MEASURED_KM, alpha.observedKm, 0.00001)
             assertEquals(64.0, alpha.averageSpeedKmh)
             assertEquals(57.0 / 3, alpha.averagePenaltyPoints)
+            assertEquals(listOf(0.0045, 0.005, 0.0075, 0.005), alpha.bounds)
             assertEquals(2.0, beta.averagePenaltyPoints)
             assertEquals(1L, alpha.potholes)
             assertEquals(2L, alpha.speedBumps)
@@ -284,6 +288,8 @@ class MapStatisticsApiTest {
             assertEquals(listOf(25L, 13L), segments.map { it.jsonObject.getValue("penalty").jsonPrimitive.long })
             assertEquals("Shared Road", dashboard.getValue("streets").jsonArray.first()
                 .jsonObject.getValue("name").jsonPrimitive.content)
+            assertEquals(listOf(0.0045, 0.005, 0.0075, 0.005), dashboard.getValue("streets").jsonArray.first()
+                .jsonObject.getValue("bounds").jsonArray.map { it.jsonPrimitive.double })
             assertEquals(3, dashboard.getValue("map").jsonObject.getValue("features").jsonArray.size)
             assertTrue(!body.contains("recording_id"))
 

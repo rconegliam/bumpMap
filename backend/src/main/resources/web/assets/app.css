@@ -25,6 +25,7 @@ button { cursor: pointer; }
 .table-sort { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: inherit; }
 .table-sort span { color: var(--subtle); }
 .table-sort:hover { text-decoration: underline; }
+.map-link { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; text-align: inherit; text-decoration: underline; }
 @media print { .table-sort span { display: none; } }
 .public-ad {
     margin-block: 1.5rem;
