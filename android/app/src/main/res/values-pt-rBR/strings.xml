@@ -75,6 +75,18 @@
     <string name="notification_stop">Parar</string>
 
     <string name="settings_language">Idioma</string>
+    <string name="privacy_support_title">Privacidade e suporte</string>
+    <string name="privacy_support_policy">Política de privacidade e contato</string>
+    <string name="record_disclosure_title">Localização durante a viagem</string>
+    <string name="record_disclosure_body">O BumpMap usa a localização precisa e os sensores de movimento para medir a qualidade das vias durante a gravação, inclusive com a tela apagada. O BumpMap envia as medições ao servidor para compor o mapa público. O resumo enviado exclui pelo menos os primeiros e os últimos 200 metros medidos da viagem.</string>
+    <string name="record_disclosure_continue">Continuar</string>
+    <string name="privacy_support_reference">Referência de suporte</string>
+    <string name="privacy_support_guidance">Use esta referência somente ao falar com o suporte do BumpMap para gerenciar suas contribuições ou solicitar a exclusão delas.</string>
+    <string name="privacy_support_credential_warning">Nunca envie sua credencial de instalação ou seu token a ninguém, nem ao suporte.</string>
+    <string name="privacy_support_unavailable">Referência de suporte indisponível.</string>
+    <string name="privacy_support_copy">Copiar referência</string>
+    <string name="privacy_support_copied">Referência de suporte copiada.</string>
+    <string name="privacy_support_close">Fechar</string>
     <string name="language_system">Padrão do sistema</string>
     <string name="about_version">Versão %1$s</string>
     <string name="about_developer">Desenvolvedor</string>
@@ -99,6 +111,10 @@
     <string name="map_hide_legend">Ocultar legenda</string>
     <string name="report_title">Relatório municipal</string>
     <string name="report_municipality">Município · %1$s</string>
+    <string name="report_city_search">Buscar município</string>
+    <string name="report_city_search_hint">Nome ou UF</string>
+    <string name="report_city_search_empty">Nenhum município encontrado</string>
+    <string name="report_city_search_close">Fechar</string>
     <string name="report_summary">Resumo</string>
     <string name="report_period">Período · Todo o histórico disponível</string>
     <string name="report_updated">Última medição recebida · %1$s</string>

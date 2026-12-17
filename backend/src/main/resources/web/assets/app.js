@@ -1,16 +1,12 @@
 import { messages } from "./messages.js";
 import { createRoutePlanner } from "./routes.js";
 import { createStatistics } from "./statistics.js";
-import { addObservationLayers, isEvent, isSegment, source, styleUrl } from "./observation-layers.js";
+import { createPlaceSearch } from "./place-search.js";
+import {
+    addTileLayers, coverageMaxZoom, isCoverage, isEvent, isSegment, source, styleUrl, tilePath,
+} from "./observation-layers.js";
 
-const quality = new Set(["good", "fair", "poor", "bad"]);
-const eventTypes = new Set(["pothole", "speed_bump"]);
-const pilotBounds = [[-46.89, -23.60], [-46.61, -23.48]];
-const maxBoxSpan = 1;
-const maxPages = 20;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const collection = features => ({ type: "FeatureCollection", features });
-const boundedCoordinate = (value, max) => +Math.max(-max, Math.min(max, value)).toFixed(6);
+const brazilBounds = [[-74.0, -34.0], [-28.6, 5.4]];
 
 const refresh = document.querySelector("#refresh");
 const status = document.querySelector("#status");
@@ -26,12 +22,11 @@ let language = "pt-BR";
 let activeView = "map";
 let map;
 let routePlanner;
+let placeSearch;
 let mapReady = false;
 let filter = "all";
 let selected;
 let popup;
-let pending;
-let timer;
 let statusKey = "mapLoading";
 let statusError = false;
 
@@ -70,130 +65,36 @@ function setLanguage(value) {
     for (const button of localeButtons) button.setAttribute("aria-pressed", String(button.dataset.language === value));
     showStatus(statusKey, statusError);
     statistics.setLanguage(value);
+    placeSearch?.setLanguage(value);
     routePlanner?.setLanguage(value);
     if (popup && selected) popup.setDOMContent(details(selected));
     updateMapLabels();
 }
 
-function validPosition(position) {
-    return Array.isArray(position) && position.length === 2 && position.every(Number.isFinite) &&
-        Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90;
+function tileUrl(version) {
+    const url = new URL(tilePath.replace(/\{(z|x|y)\}/g, "__$1__"), location.origin).href.replace(/__(z|x|y)__/g, "{$1}");
+    return version ? `${url}?v=${version}` : url;
 }
 
-function parseFeature(feature) {
-    const { type, id, geometry, properties: data } = feature ?? {};
-    if (type !== "Feature" || typeof id !== "string" || !uuid.test(id) ||
-        !geometry || !data || !Number.isFinite(data.speed_kmh) || data.speed_kmh < 0) return null;
-    const { kind, speed_kmh } = data;
-    const { type: shape, coordinates } = geometry;
-    let properties;
-    if (kind === "segment" && quality.has(data.map_quality) && shape === "LineString" &&
-        Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(validPosition)) {
-        const { map_quality, penalty_points, potholes, speed_bumps, passages } = data;
-        if (!Number.isFinite(penalty_points) || penalty_points < 0 ||
-            ![potholes, speed_bumps].every(value => Number.isSafeInteger(value) && value >= 0) ||
-            !Number.isSafeInteger(passages) || passages < 1) return null;
-        properties = { kind, speed_kmh, map_quality, penalty_points, potholes, speed_bumps, passages };
-    } else if (kind === "event" && eventTypes.has(data.type) && shape === "Point" && validPosition(coordinates)) {
-        properties = { kind, type: data.type, speed_kmh };
-    } else {
-        return null;
-    }
-    return { type, id, geometry: { type: shape, coordinates }, properties };
+function reportViewport() {
+    if (!mapReady || activeView !== "map" || statusError) return;
+    const coverage = map.getZoom() < coverageMaxZoom + 1;
+    const visible = map.queryRenderedFeatures({ layers: coverage ? ["coverage-cells"] : ["measured-roads", "road-events"] });
+    showStatus(coverage ? (visible.length ? "coverage" : "coverageEmpty") : visible.length ? "loaded" : "empty");
 }
 
-function viewportBox() {
-    const bounds = map.getBounds();
-    const raw = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
-    if (!raw.every(Number.isFinite)) return { error: "invalidViewport" };
-    const box = raw.map((value, i) => boundedCoordinate(value, i % 2 === 0 ? 180 : 90));
-    const [west, south, east, north] = box;
-    if (east <= west || north <= south) return { error: "invalidViewport" };
-    if (east - west > maxBoxSpan + Number.EPSILON * 180 || north - south > maxBoxSpan + Number.EPSILON * 180) {
-        return { error: "zoom" };
-    }
-    return { bbox: box.join(",") };
-}
-
-async function getPage(bbox, after, signal, forceRefresh) {
-    const params = new URLSearchParams({ bbox });
-    if (after) params.set("after", after);
-    let response;
-    try {
-        response = await fetch(`/v1/public/map/observations?${params}`, {
-            headers: { Accept: "application/geo+json, application/json" },
-            cache: forceRefresh ? "reload" : "default",
-            credentials: "omit",
-            redirect: "error",
-            signal,
-        });
-    } catch {
-        throw new Error("networkError");
-    }
-    if (response.status === 429) throw new Error("rateLimit");
-    if (response.status >= 500) throw new Error("serverError");
-    if (!response.ok) throw new Error("requestError");
-
-    let page;
-    try {
-        page = await response.json();
-    } catch {
-        throw new Error("malformed");
-    }
-    if (page?.type !== "FeatureCollection" || !Array.isArray(page.features) ||
-        (page.next_cursor != null && (typeof page.next_cursor !== "string" || !uuid.test(page.next_cursor)))) {
-        throw new Error("malformed");
-    }
-    return page;
-}
-
-function cancelRequest() {
-    clearTimeout(timer);
-    pending?.abort();
-    pending = undefined;
-}
-
-function clearMap() {
+function reload() {
+    if (!mapReady) return;
     popup?.remove();
-    map?.getSource(source)?.setData(collection([]));
+    statusError = false;
+    showStatus("loading");
+    map.getSource(source).setTiles([tileUrl(Date.now())]);
 }
 
-async function loadViewport(forceRefresh = false) {
-    cancelRequest();
-    if (!mapReady || activeView !== "map") return;
-    const { bbox, error } = viewportBox();
-    if (error) {
-        showStatus(error, error !== "zoom");
-        return;
-    }
-
-    const request = pending = new AbortController();
-    const features = new Map();
-    const cursors = new Set();
-    let after;
-    showStatus("loading");
-    try {
-        for (let i = 0; i < maxPages; i++) {
-            const page = await getPage(bbox, after, request.signal, forceRefresh);
-            if (pending !== request) return;
-            for (const entry of page.features) {
-                const feature = parseFeature(entry);
-                if (feature && !features.has(feature.id)) features.set(feature.id, feature);
-            }
-            after = page.next_cursor;
-            if (!after) break;
-            if (cursors.has(after)) throw new Error("malformed");
-            cursors.add(after);
-        }
-        popup?.remove();
-        map.getSource(source).setData(collection([...features.values()]));
-        showStatus(after ? "limited" : features.size ? "loaded" : "empty");
-    } catch (error) {
-        if (pending !== request) return;
-        showStatus(Object.hasOwn(messages[language], error.message) ? error.message : "requestError", true);
-    } finally {
-        if (pending === request) pending = undefined;
-    }
+function focusPlace(place) {
+    if (!mapReady) return;
+    const [west, south, east, north] = place.bbox;
+    map.fitBounds([[west, south], [east, north]], { padding: 24, maxZoom: place.level === "city" ? 14 : 12 });
 }
 
 function details(data) {
@@ -201,8 +102,12 @@ function details(data) {
     const title = document.createElement("h3");
     const list = document.createElement("dl");
     const segment = data.kind === "segment";
-    title.textContent = t(segment ? "section" : data.type);
-    const rows = segment ? [
+    title.textContent = t(data.kind === "coverage" ? "coverageCell" : segment ? "section" : data.type);
+    const rows = data.kind === "coverage" ? [
+        ["quality", t(data.map_quality)], ["matchedRoadKm", number(data.matched_road_km)],
+        ["measuredRoads", number(data.roads)], ["averagePoints", number(data.penalty_points)],
+        ["potholePlural", number(data.potholes)], ["bumpPlural", number(data.speed_bumps)],
+    ] : segment ? [
         ["quality", t(data.map_quality)], ["meanSpeed", speed(data.speed_kmh)],
         ["passages", number(data.passages)],
         ["points", number(data.penalty_points)], ["potholePlural", number(data.potholes)],
@@ -221,7 +126,7 @@ function details(data) {
 
 function queryFeatures(point) {
     return map.queryRenderedFeatures(point, {
-        layers: ["road-events", "measured-roads"],
+        layers: ["road-events", "measured-roads", "coverage-cells"],
     });
 }
 
@@ -231,7 +136,7 @@ function inspect(event) {
     popup?.remove();
     selected = feature.properties;
     popup = new maplibregl.Popup({ className: "observation-popup" })
-        .setLngLat(selected.kind === "event" ? feature.geometry.coordinates : event.lngLat)
+        .setLngLat(selected.kind === "segment" ? event.lngLat : feature.geometry.coordinates)
         .setDOMContent(details(selected))
         .addTo(map);
     popup.on("close", () => { popup = selected = undefined; });
@@ -245,13 +150,14 @@ function updateLayers() {
     const roadFilter = count ? ["all", isSegment, [">", ["get", count], 0]] : isSegment;
     map.setFilter("measured-roads", roadFilter);
     map.setFilter("road-events", count ? ["all", isEvent, ["==", ["get", "type"], filter]] : isEvent);
+    map.setFilter("coverage-cells", count ? ["all", isCoverage, [">", ["get", count], 0]] : isCoverage);
     map.setFilter("road-speeds", roadFilter);
     map.setLayoutProperty("road-speeds", "visibility", speedToggle.checked ? "visible" : "none");
 }
 
 function addSpeedLayer() {
     map.addLayer({
-        id: "road-speeds", source, type: "symbol", filter: isSegment,
+        id: "road-speeds", source, "source-layer": "roads", type: "symbol", filter: isSegment, minzoom: 13,
         paint: { "text-color": "#000", "text-halo-color": "#fff", "text-halo-width": 2 },
         layout: {
             "symbol-placement": "line-center",
@@ -268,8 +174,8 @@ function initMap() {
     }
     try {
         map = new maplibregl.Map({
-            container: "map", style: styleUrl, bounds: pilotBounds,
-            fitBoundsOptions: { padding: 24, maxZoom: 12 },
+            container: "map", style: styleUrl, bounds: brazilBounds,
+            fitBoundsOptions: { padding: 16 }, maxZoom: 18,
             renderWorldCopies: false, dragRotate: false, pitchWithRotate: false,
         });
     } catch {
@@ -278,13 +184,16 @@ function initMap() {
     }
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     updateMapLabels();
-    map.on("error", () => {
+    map.on("error", event => {
         if (!mapReady) {
             showStatus("mapError", true);
+        } else if (event.sourceId === source && activeView === "map") {
+            const code = event.error?.status;
+            showStatus(code === 429 ? "rateLimit" : code >= 500 ? "serverError" : code ? "requestError" : "networkError", true);
         }
     });
     map.on("load", () => {
-        addObservationLayers(map, collection([]));
+        addTileLayers(map, tileUrl());
         addSpeedLayer();
         mapReady = true;
         routePlanner = createRoutePlanner({
@@ -294,20 +203,14 @@ function initMap() {
         routePlanner.setLanguage(language);
         updateLayers();
         updateMapLabels();
-        loadViewport();
+        showStatus("loading");
     });
     map.on("movestart", () => {
-        cancelRequest();
         if (!mapReady || activeView !== "map") return;
-        clearMap();
+        statusError = false;
         showStatus("moving");
     });
-    map.on("moveend", () => {
-        if (mapReady && activeView === "map") {
-            clearTimeout(timer);
-            timer = setTimeout(loadViewport, 250);
-        }
-    });
+    map.on("idle", reportViewport);
     map.on("click", event => {
         if (!mapReady) return;
         if (routePlanner?.handleMapClick(event)) popup?.remove();
@@ -334,9 +237,8 @@ function switchView(view) {
     if (view === "map") {
         statistics.hide();
         map?.resize();
-        loadViewport();
+        reportViewport();
     } else {
-        cancelRequest();
         document.getElementById(`view-${view}`).append(statisticsRoot);
         statistics.show(view);
     }
@@ -347,7 +249,7 @@ refresh.addEventListener("click", () => {
         statistics.refresh();
         return;
     }
-    loadViewport(true);
+    reload();
 });
 speedToggle.addEventListener("change", updateLayers);
 for (const control of filters) {
@@ -374,6 +276,9 @@ for (const [index, tab] of tabs.entries()) {
         tabs[next].focus();
     });
 }
+placeSearch = createPlaceSearch({
+    root: document.querySelector("#place-search"), t, language, onSelect: focusPlace,
+});
 initMap();
 document.querySelector("#view-cities").append(statisticsRoot);
 statistics.show("cities");

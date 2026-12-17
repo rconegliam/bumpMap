@@ -5,6 +5,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.auth.authenticate
+import io.ktor.server.plugins.compression.Compression
+import io.ktor.server.plugins.compression.gzip
+import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -15,7 +18,8 @@ import kotlinx.coroutines.withContext
 
 private val MapStatisticsHeaders = createRouteScopedPlugin("MapStatisticsHeaders") {
     onCall { call ->
-        call.response.header(HttpHeaders.CacheControl, "no-store")
+        // The public area list changes only with geography imports, so its route sets a shared cache policy.
+        if (call.request.path() != "/v1/public/map/statistics/areas") call.response.header(HttpHeaders.CacheControl, "no-store")
         call.response.header("X-Content-Type-Options", "nosniff")
     }
 }
@@ -23,6 +27,7 @@ private val MapStatisticsHeaders = createRouteScopedPlugin("MapStatisticsHeaders
 internal fun Route.mapStatisticsRoutes(store: ObservationStore, publicReads: PublicReads? = null) {
     route(if (publicReads == null) "/v1/map/statistics" else "/v1/public/map/statistics") {
         install(MapStatisticsHeaders)
+        if (publicReads != null) install(Compression) { gzip() }
         val endpoints: Route.() -> Unit = {
             get {
                 val query = MapStatisticsQuery.parse(call.request.queryParameters)
@@ -38,7 +43,11 @@ internal fun Route.mapStatisticsRoutes(store: ObservationStore, publicReads: Pub
                 else call.respond(page)
             }
             get("/areas") {
-                if (publicReads != null) publicReads.respond(call, store::statisticsAreas)
+                if (publicReads != null) {
+                    val areas = publicReads.run(call, store::statisticsAreas) ?: return@get
+                    call.response.header(HttpHeaders.CacheControl, "public, max-age=300")
+                    call.respond(areas)
+                }
                 else call.respond(withContext(Dispatchers.IO) { store.statisticsAreas() })
             }
         }

@@ -20,9 +20,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
-internal class PublicReads {
-    private val requests = Semaphore(256)
-    private val queries = Semaphore(2)
+internal class PublicReads(queryConcurrency: Int = 2, maxQueued: Int = 256) {
+    init {
+        require(queryConcurrency > 0 && maxQueued >= queryConcurrency)
+    }
+
+    private val requests = Semaphore(maxQueued)
+    private val queries = Semaphore(queryConcurrency)
 
     suspend fun <T : Any> run(call: ApplicationCall, query: () -> T): T? {
         if (requests.tryAcquire()) {

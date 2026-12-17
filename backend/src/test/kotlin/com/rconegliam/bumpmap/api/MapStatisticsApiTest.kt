@@ -2,7 +2,9 @@ package com.rconegliam.bumpmap.api
 
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -13,8 +15,11 @@ import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -290,6 +295,159 @@ class MapStatisticsApiTest {
             val empty = Json.parseToJsonElement(client.get("$path?city=XT-01-D").bodyAsText()).jsonObject
             assertTrue(empty.getValue("segments").jsonArray.isEmpty())
             assertEquals(0, empty.getValue("summary").jsonObject.getValue("km").jsonPrimitive.double.toInt())
+
+            val gamma = Json.parseToJsonElement(client.get("$path?city=XT-01-C").bodyAsText()).jsonObject
+            assertEquals(1, gamma.getValue("segments").jsonArray.size)
+            assertTrue(gamma.getValue("streets").jsonArray.isEmpty())
+        }
+    }
+
+    @Test
+    fun servesNormalizedTilesWithMeasuredCoverageOnly() = withSchema { database ->
+        seedObservations(ObservationStore(database))
+        testApplication {
+            application { statisticsApi(database) }
+            fun tile(z: Int, lon: Double, lat: Double): String {
+                val n = 1 shl z
+                val x = ((lon + 180) / 360 * n).toInt()
+                val rad = Math.toRadians(lat)
+                val y = ((1 - kotlin.math.ln(kotlin.math.tan(rad) + 1 / kotlin.math.cos(rad)) / Math.PI) / 2 * n).toInt()
+                return "/v1/public/map/tiles/$z/$x/$y"
+            }
+            suspend fun features(path: String): List<JsonObject> {
+                val response = client.get(path)
+                assertEquals(HttpStatusCode.OK, response.status, path)
+                assertEquals("application/geo+json", response.headers[HttpHeaders.ContentType])
+                assertTrue(!response.bodyAsText().contains("recording_id"))
+                return Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("features").jsonArray
+                    .map { it.jsonObject }
+            }
+            fun JsonObject.properties() = getValue("properties").jsonObject
+            fun JsonObject.kind() = properties().getValue("kind").jsonPrimitive.content
+
+            val detail = features("${tile(16, 0.005, 0.005)}.geojson")
+            assertTrue(detail.any { it.kind() == "segment" })
+            assertTrue(detail.any { it.kind() == "event" && it.properties().getValue("type").jsonPrimitive.content == "pothole" })
+            val overview = features("${tile(12, 0.005, 0.005)}.geojson")
+            assertTrue(overview.isNotEmpty() && overview.all { it.kind() == "segment" || it.kind() == "event" })
+
+            val coverage = features("${tile(5, 0.005, 0.005)}.geojson")
+            assertTrue(coverage.isNotEmpty())
+            assertTrue(coverage.all { it.kind() == "coverage" && it.getValue("geometry").jsonObject
+                .getValue("type").jsonPrimitive.content == "Point" })
+            val km = coverage.sumOf { it.properties().getValue("matched_road_km").jsonPrimitive.double }
+            // Only roads matched to measurements count; the fixture has a handful of ~22 m sections.
+            assertTrue(km in 0.01..1.0, km.toString())
+            assertEquals(coverage.map { it.getValue("id") }, features("${tile(5, 0.005, 0.005)}.geojson").map { it.getValue("id") })
+            assertTrue(features("${tile(5, 120.0, 40.0)}.geojson").isEmpty())
+            assertTrue(features("${tile(16, 0.03, 0.03)}.geojson").isEmpty())
+
+            val mvt = client.get("${tile(14, 0.005, 0.005)}.mvt")
+            assertEquals(HttpStatusCode.OK, mvt.status)
+            assertEquals("application/vnd.mapbox-vector-tile", mvt.headers[HttpHeaders.ContentType])
+            assertEquals("public, max-age=60, stale-while-revalidate=600", mvt.headers[HttpHeaders.CacheControl])
+            val bytes = mvt.body<ByteArray>()
+            assertTrue(String(bytes, Charsets.ISO_8859_1).contains("roads"))
+            val etag = assertNotNull(mvt.headers[HttpHeaders.ETag])
+            val cached = client.get("${tile(14, 0.005, 0.005)}.mvt") { header(HttpHeaders.IfNoneMatch, etag) }
+            assertEquals(HttpStatusCode.NotModified, cached.status)
+            val coverageMvt = client.get("${tile(3, 0.005, 0.005)}.mvt")
+            assertEquals("public, max-age=300, stale-while-revalidate=600", coverageMvt.headers[HttpHeaders.CacheControl])
+            assertTrue(String(coverageMvt.body<ByteArray>(), Charsets.ISO_8859_1).contains("coverage"))
+            val empty = client.get("${tile(14, 120.0, 40.0)}.mvt")
+            assertEquals(HttpStatusCode.OK, empty.status)
+            assertEquals(0, empty.body<ByteArray>().size)
+
+            for (path in listOf("17/0/0.mvt", "2/4/0.mvt", "02/0/0.mvt", "2/0/0.png", "2/0/x.mvt")) {
+                val invalid = client.get("/v1/public/map/tiles/$path")
+                assertEquals(HttpStatusCode.NotFound, invalid.status, path)
+                assertEquals("""{"error":"invalid_tile"}""", invalid.bodyAsText())
+            }
+            val tileJson = Json.parseToJsonElement(client.get("/v1/public/map/tiles.json") {
+                header("X-Forwarded-Proto", "https")
+                header(HttpHeaders.Host, "bumpmap.example")
+            }.bodyAsText()).jsonObject
+            assertEquals("https://bumpmap.example/v1/public/map/tiles/{z}/{x}/{y}.mvt",
+                tileJson.getValue("tiles").jsonArray.single().jsonPrimitive.content)
+            assertEquals(listOf("coverage", "roads", "events"), tileJson.getValue("vector_layers").jsonArray
+                .map { it.jsonObject.getValue("id").jsonPrimitive.content })
+
+            // The legacy bounding-box endpoint keeps its contract.
+            val legacy = client.get("/v1/public/map/observations?bbox=0,0,0.02,0.02")
+            assertEquals(HttpStatusCode.OK, legacy.status)
+            assertEquals("public, max-age=20", legacy.headers[HttpHeaders.CacheControl])
+        }
+    }
+
+    @Test
+    fun geoJsonTileSkipsRoadsWithOnlyBoundingBoxOverlap() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("""
+                    INSERT INTO public_map_features (overview, id, road_id, geom, speed, penalty)
+                    VALUES (false, '00000000-0000-0000-0000-000000000001', '1',
+                            ST_GeomFromText('LINESTRING(-0.001 0.004, -0.001 0.006, 0.003 0.006)', 4326), 30, 5)
+                """.trimIndent())
+            }
+        }
+        testApplication {
+            application { statisticsApi(database) }
+            val response = client.get("/v1/public/map/tiles/16/32768/32767.geojson")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertTrue(Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("features").jsonArray.isEmpty())
+        }
+    }
+
+    @Test
+    fun searchesPlacesAndListsOnlyMeasuredCitiesOnTheDashboard() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use {
+                it.execute("""
+                    INSERT INTO map_admin_areas VALUES
+                    ('XT-01-E', 'city', 'Éden Distante', 'XT-01', ST_Multi(ST_MakeEnvelope(0.02, 0.02, 0.03, 0.03, 4326))),
+                    ('XT-01-F', 'city', 'Foxtrot', 'XT-01', ST_Multi(ST_MakeEnvelope(0.02, 0.00, 0.03, 0.01, 4326))),
+                    ('XT-01-G', 'city', 'Golf', 'XT-01', ST_Multi(ST_MakeEnvelope(0.0045, 0.0049, 0.0048, 0.0051, 4326)))
+                """.trimIndent())
+            }
+        }
+        seedObservations(ObservationStore(database))
+        testApplication {
+            application { statisticsApi(database) }
+            suspend fun places(query: String): List<JsonObject> {
+                val response = client.get("/v1/public/map/places?$query")
+                assertEquals(HttpStatusCode.OK, response.status, query)
+                assertEquals("public, max-age=300", response.headers[HttpHeaders.CacheControl])
+                return Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("items").jsonArray.map { it.jsonObject }
+            }
+            val eden = places("q=eden&level=city").single()
+            assertEquals("XT-01-E", eden.getValue("id").jsonPrimitive.content)
+            assertEquals("XT-01", eden.getValue("parent_id").jsonPrimitive.content)
+            assertEquals(false, eden.getValue("measured").jsonPrimitive.boolean)
+            assertEquals(listOf(0.02, 0.02, 0.03, 0.03), eden.getValue("bbox").jsonArray.map { it.jsonPrimitive.double })
+            assertEquals(true, places("q=ALPHA").single().getValue("measured").jsonPrimitive.boolean)
+            assertEquals(false, places("q=golf").single().getValue("measured").jsonPrimitive.boolean)
+            assertEquals(true, places("q=foxtrot").single().getValue("measured").jsonPrimitive.boolean)
+            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-F", "XT-01-C"),
+                places("level=city").map { it.getValue("id").jsonPrimitive.content })
+            assertEquals("Alpha", Json.parseToJsonElement(client.get("/v1/public/map/places/XT-01-A").bodyAsText())
+                .jsonObject.getValue("name").jsonPrimitive.content)
+            assertEquals(HttpStatusCode.NotFound, client.get("/v1/public/map/places/XT-99").status)
+            for (query in listOf("level=street", "limit=0", "limit=51", "q=" + "a".repeat(81), "q=a&q=b")) {
+                val response = client.get("/v1/public/map/places?$query")
+                assertEquals(HttpStatusCode.BadRequest, response.status, query)
+                assertEquals("""{"error":"invalid_place_query"}""", response.bodyAsText())
+            }
+
+            fun cities(body: String) = Json.parseToJsonElement(body).jsonObject.getValue("cities").jsonArray
+                .map { it.jsonObject.getValue("id").jsonPrimitive.content }
+            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-F", "XT-01-C"),
+                cities(client.get("/v1/public/map/municipal?city=XT-01-A").bodyAsText()))
+            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-E", "XT-01-F", "XT-01-C"),
+                cities(client.get("/v1/public/map/municipal?city=XT-01-E").bodyAsText()))
+
+            val areas = client.get("/v1/public/map/statistics/areas") { header(HttpHeaders.AcceptEncoding, "gzip") }
+            assertEquals("public, max-age=300", areas.headers[HttpHeaders.CacheControl])
+            assertEquals("gzip", areas.headers[HttpHeaders.ContentEncoding])
         }
     }
 

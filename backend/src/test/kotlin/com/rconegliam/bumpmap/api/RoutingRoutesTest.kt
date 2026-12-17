@@ -70,6 +70,38 @@ class RoutingRoutesTest {
     }
 
     @Test
+    fun privateNationalRouterAcceptsInterstateDistances() {
+        val upstreamRequests = AtomicInteger()
+        upstream({
+            upstreamRequests.incrementAndGet()
+            sendJson(200, GOOD_RESPONSE)
+        }) { base ->
+            val provider = assertNotNull(OsrmRoutingProvider.fromEnvironment(mapOf(
+                "BUMPMAP_ROUTING_BASE_URL" to base.toString(),
+                "BUMPMAP_ROUTING_MAX_DISTANCE_KM" to "5000",
+                "BUMPMAP_ROUTING_CONCURRENCY" to "4",
+            )))
+            testApplication {
+                installLookup(provider)
+                val interstate = "$PATH?from=-46.633,-23.55&to=-38.501,-12.97"
+                repeat(2) {
+                    val response = client.get(interstate) { bearerAuth(READ_TOKEN) }
+                    assertEquals(HttpStatusCode.OK, response.status)
+                }
+                val tooFar = client.get("$PATH?from=-46.633,-23.55&to=0,51") { bearerAuth(READ_TOKEN) }
+                assertEquals(HttpStatusCode.BadRequest, tooFar.status)
+                assertEquals(2, upstreamRequests.get())
+            }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            OsrmRoutingProvider.fromEnvironment(mapOf(
+                "BUMPMAP_ROUTING_BASE_URL" to "https://routing.example.org",
+                "BUMPMAP_ROUTING_MAX_DISTANCE_KM" to "5000",
+            ))
+        }
+    }
+
+    @Test
     fun projectsOnlySafeRouteFieldsAndDoesNotForwardCredentialsOrDriveData() {
         val sent = AtomicReference<UpstreamRequest>()
         upstream({

@@ -73,6 +73,18 @@
     <string name="notification_stop">Stop</string>
 
     <string name="settings_language">Language</string>
+    <string name="privacy_support_title">Privacy and support</string>
+    <string name="privacy_support_policy">Privacy policy and contact</string>
+    <string name="record_disclosure_title">Location during a drive</string>
+    <string name="record_disclosure_body">BumpMap uses precise location and motion sensors to measure road quality while you record, including when the screen is off. BumpMap sends measurements to its server to build the public road map. The uploaded summary omits at least the first and last 200 metres measured on each drive.</string>
+    <string name="record_disclosure_continue">Continue</string>
+    <string name="privacy_support_reference">Support reference</string>
+    <string name="privacy_support_guidance">Use this reference only when contacting BumpMap support to manage or request deletion of your contributions.</string>
+    <string name="privacy_support_credential_warning">Never send your installation credential or token to anyone, including support.</string>
+    <string name="privacy_support_unavailable">Support reference unavailable.</string>
+    <string name="privacy_support_copy">Copy reference</string>
+    <string name="privacy_support_copied">Support reference copied.</string>
+    <string name="privacy_support_close">Close</string>
     <string name="language_system">System default</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_developer">Developer</string>
@@ -99,6 +111,10 @@
     <string name="map_hide_legend">Hide legend</string>
     <string name="report_title">Municipal report</string>
     <string name="report_municipality">Municipality · %1$s</string>
+    <string name="report_city_search">Find a municipality</string>
+    <string name="report_city_search_hint">Name or state</string>
+    <string name="report_city_search_empty">No municipalities found</string>
+    <string name="report_city_search_close">Close</string>
     <string name="report_summary">Summary</string>
     <string name="report_period">Period · All available history</string>
     <string name="report_updated">Last measurement received · %1$s</string>

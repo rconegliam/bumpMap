@@ -27,7 +27,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -42,7 +42,8 @@ private const val PUBLIC_CAR_BASE = "https://routing.openstreetmap.de/routed-car
 private const val DEFAULT_TIMEOUT_MS = 5_000L
 private const val MAX_RESPONSE_BYTES = 512 * 1024
 private const val MAX_ROUTE_POINTS = 16_000
-private const val MAX_DIRECT_DISTANCE_KM = 1_000.0
+private const val DEFAULT_MAX_DIRECT_DISTANCE_KM = 1_000.0
+private const val MAX_PRIVATE_DISTANCE_KM = 5_000.0
 private const val USER_AGENT = "BumpMap/1.0 (+https://github.com/rconegliam/bumpMap)"
 private val COORDINATE = Regex("-?[0-9]{1,3}(?:\\.[0-9]{1,8})?")
 private val osrmJson = Json { ignoreUnknownKeys = true }
@@ -56,7 +57,7 @@ private val RoutingHeaders = createRouteScopedPlugin("RoutingHeaders") {
 
 /**
  * GET /v1/map/route?from=longitude,latitude&to=longitude,latitude with a map-read bearer.
- * Coordinates must be distinct, with up to eight decimal places and at most 1,000 km apart.
+ * Coordinates must be distinct, with up to eight decimal places and within the provider's distance limit.
  * A successful response contains [CarRoute], with a GeoJSON LineString and estimates in meters and seconds.
  * Errors use [ApiError]. 400 = invalid inputs, 404 = no route or nearby road, 429 = busy,
  * 502 = invalid or failed upstream response, 503 = provider disabled/unavailable, 504 = upstream timeout.
@@ -77,7 +78,7 @@ internal fun Route.routingRoutes(provider: OsrmRoutingProvider?, public: Boolean
                     call.respond(HttpStatusCode.BadRequest, ApiError("invalid_route_points"))
                     return@get
                 }
-                if (from.distanceTo(to) > MAX_DIRECT_DISTANCE_KM) {
+                if (from.distanceTo(to) > (provider?.maxDistanceKm ?: DEFAULT_MAX_DIRECT_DISTANCE_KM)) {
                     call.respond(HttpStatusCode.BadRequest, ApiError("route_too_far"))
                     return@get
                 }
@@ -146,20 +147,24 @@ internal class OsrmRoutingProvider(
     private val base: URI,
     private val publicOrigin: String? = null,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    val maxDistanceKm: Double = DEFAULT_MAX_DIRECT_DISTANCE_KM,
+    private val maxConcurrentRequests: Int = 1,
 ) {
     val external = !isPrivateHost(checkNotNull(base.host))
     private val client = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(2))
         .followRedirects(HttpClient.Redirect.NEVER)
         .build()
-    private val inFlight = Mutex()
+    private val inFlight = Semaphore(maxConcurrentRequests)
     private var lastRequestStarted: Long? = null
 
     suspend fun lookup(from: RoutePoint, to: RoutePoint): RouteLookupResult {
-        if (!inFlight.tryLock()) return RouteFailure.Busy
+        if (!inFlight.tryAcquire()) return RouteFailure.Busy
         try {
-            val now = System.nanoTime()
-            if (lastRequestStarted?.let { now - it < TimeUnit.SECONDS.toNanos(1) } == true) {
+            if (maxConcurrentRequests == 1 && lastRequestStarted?.let {
+                    System.nanoTime() - it < TimeUnit.SECONDS.toNanos(1)
+                } == true
+            ) {
                 return RouteFailure.Busy
             }
             val uri = URI.create(
@@ -176,7 +181,7 @@ internal class OsrmRoutingProvider(
             val response = try {
                 // The JDK request timeout alone does not cover downloading a streaming body.
                 withTimeoutOrNull(timeoutMs) {
-                    lastRequestStarted = System.nanoTime()
+                    if (maxConcurrentRequests == 1) lastRequestStarted = System.nanoTime()
                     send(request)
                 } ?: return RouteFailure.Timeout
             } catch (_: HttpTimeoutException) {
@@ -186,7 +191,7 @@ internal class OsrmRoutingProvider(
             }
             return decodeResponse(response.statusCode(), response.body())
         } finally {
-            inFlight.unlock()
+            inFlight.release()
         }
     }
 
@@ -231,7 +236,17 @@ internal class OsrmRoutingProvider(
             require(base.scheme == "https" || isPrivateHost(host)) {
                 "BUMPMAP_ROUTING_BASE_URL requires HTTPS outside Railway private networking or loopback"
             }
-            return OsrmRoutingProvider(base, origin)
+            val privateHost = isPrivateHost(host)
+            val maxDistance = env["BUMPMAP_ROUTING_MAX_DISTANCE_KM"]?.toDouble()
+                ?: DEFAULT_MAX_DIRECT_DISTANCE_KM
+            val concurrency = env["BUMPMAP_ROUTING_CONCURRENCY"]?.toInt() ?: 1
+            require(maxDistance in 1.0..(if (privateHost) MAX_PRIVATE_DISTANCE_KM else DEFAULT_MAX_DIRECT_DISTANCE_KM)) {
+                "BUMPMAP_ROUTING_MAX_DISTANCE_KM exceeds the provider's allowed range"
+            }
+            require(concurrency in 1..(if (privateHost) 16 else 1)) {
+                "BUMPMAP_ROUTING_CONCURRENCY exceeds the provider's allowed range"
+            }
+            return OsrmRoutingProvider(base, origin, maxDistanceKm = maxDistance, maxConcurrentRequests = concurrency)
         }
 
         private fun isPrivateHost(value: String): Boolean {

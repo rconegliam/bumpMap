@@ -4,6 +4,8 @@ import java.util.UUID
 import javax.sql.DataSource
 import kotlinx.serialization.json.Json
 
+internal data class OwnedRecording(val id: UUID, val installationId: UUID)
+
 internal class ObservationStore(private val database: DataSource) {
     fun ready(): Boolean = database.connection.use { it.isValid(2) }
 
@@ -13,12 +15,34 @@ internal class ObservationStore(private val database: DataSource) {
 
     fun publicMap(box: BoundingBox, after: UUID?): MapObservationPage = database.readPublicMap(box, after)
 
+    fun publicTile(key: TileKey): ByteArray = database.readPublicTile(key)
+
+    fun places(): List<Place> = database.readPlaces()
+
     fun municipalDashboard(city: String) = database.readMunicipalDashboard(city)
 
-    fun save(features: List<Observation>): Boolean {
+    fun save(features: List<Observation>, recording: OwnedRecording? = null): Boolean {
         val json = Json.encodeToString(features)
         return database.connection.use { connection ->
             connection.autoCommit = false
+            if (recording != null) {
+                val associated = connection.prepareStatement(
+                    """
+                    INSERT INTO observation_recording_owners (recording_id, installation_id)
+                    SELECT ?, id FROM app_installations WHERE id = ? FOR KEY SHARE
+                    ON CONFLICT (recording_id) DO UPDATE SET installation_id = EXCLUDED.installation_id
+                    WHERE observation_recording_owners.installation_id = EXCLUDED.installation_id
+                    """.trimIndent(),
+                ).use { statement ->
+                    statement.setObject(1, recording.id)
+                    statement.setObject(2, recording.installationId)
+                    statement.executeUpdate() == 1
+                }
+                if (!associated) {
+                    connection.rollback()
+                    return@use false
+                }
+            }
             val stored = connection.prepareStatement(
                 """
                 INSERT INTO road_observations (id, feature, geometry)

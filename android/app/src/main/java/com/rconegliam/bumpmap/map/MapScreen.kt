@@ -46,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rconegliam.bumpmap.BuildConfig
 import com.rconegliam.bumpmap.R
 import com.rconegliam.bumpmap.detection.EventType
 import com.rconegliam.bumpmap.detection.Geo
@@ -72,7 +73,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import com.rconegliam.bumpmap.ui.currentLocale
-import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
@@ -84,11 +84,15 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val VIEWPORT_REFRESH_DELAY_MS = 1_500L
+private const val COVERAGE_LAYER = "bumpmap-national-coverage"
+private const val COVERAGE_MAX_ZOOM = 9f
 
 private enum class DetectionLayers(val prefix: String) {
     SHARED("bumpmap"), LIVE("bumpmap-live");
@@ -98,12 +102,6 @@ private enum class DetectionLayers(val prefix: String) {
     val events = "$prefix-events"
     val speed = "$prefix-speeds"
 }
-
-// Between Barueri and São Paulo, the beta cities.
-private val START_POSITION = CameraPosition.Builder()
-    .target(LatLng(-23.53, -46.76))
-    .zoom(10.5)
-    .build()
 
 private enum class MapFilter(val label: Int, val event: EventType?, val count: String?) {
     ALL(R.string.map_filter_all, null, null),
@@ -136,6 +134,7 @@ internal fun MapScreen(
     var pilotViewport by remember { mutableStateOf<PilotViewport?>(null) }
     var unavailable by remember { mutableStateOf(false) }
     val viewport = remember { MutableStateFlow<String?>(null) }
+    val bbox by viewport.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(MapFilter.ALL) }
     var speedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val showSpeed = speedPreference ?: isRecording
@@ -179,9 +178,34 @@ internal fun MapScreen(
     LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
         loadedStyle?.applyFilters(filter, showSpeed, isRecording)
     }
+    LaunchedEffect(loadedStyle, bbox) {
+        loadedStyle?.getLayerAs<CircleLayer>(COVERAGE_LAYER)?.setProperties(
+            PropertyFactory.visibility(if (bbox == null) Property.VISIBLE else Property.NONE),
+        )
+    }
+    LaunchedEffect(map) {
+        val currentMap = map ?: return@LaunchedEffect
+        var moved = false
+        val listener = MapLibreMap.OnCameraMoveStartedListener { moved = true }
+        currentMap.addOnCameraMoveStartedListener(listener)
+        try {
+            val location = currentMapLocation(context)
+            if (location != null && !moved) {
+                currentMap.cameraPosition = MapStartView.choose(location, preferences.savedMapView()).toCameraPosition()
+            }
+        } finally {
+            currentMap.removeOnCameraMoveStartedListener(listener)
+        }
+    }
+    LaunchedEffect(map, mapSize) {
+        if (mapSize != IntSize.Zero) viewport.value = map?.viewportBbox()
+    }
     DisposableEffect(map, tapRadius, isRecording) {
         val currentMap = map ?: return@DisposableEffect onDispose {}
-        val idleListener = MapLibreMap.OnCameraIdleListener { viewport.value = currentMap.viewportBbox() }
+        val idleListener = MapLibreMap.OnCameraIdleListener {
+            viewport.value = currentMap.viewportBbox()
+            preferences.saveMapView(currentMap.cameraPosition)
+        }
         val clickListener = MapLibreMap.OnMapClickListener { position ->
             val pixel = currentMap.projection.toScreenLocation(position)
             selection = currentMap.nearestRoad(pixel, tapRadius, isRecording)
@@ -201,9 +225,10 @@ internal fun MapScreen(
             factory = {
                 mapView.apply {
                     getMapAsync { readyMap ->
-                        readyMap.cameraPosition = START_POSITION
+                        readyMap.cameraPosition = MapStartView.choose(null, preferences.savedMapView()).toCameraPosition()
                         readyMap.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                             localizeLabels(style, language)
+                            style.addNationalCoverageLayer()
                             DetectionLayers.entries.forEach { style.addDetectionLayers(it) }
                             loadedStyle = style
                             viewport.value = readyMap.viewportBbox()
@@ -213,9 +238,10 @@ internal fun MapScreen(
                 }
             },
         )
+        val overview = map != null && bbox == null
         val notice = when {
             unavailable -> R.string.map_unavailable
-            features.isEmpty() -> R.string.map_no_data
+            !overview && features.isEmpty() -> R.string.map_no_data
             else -> null
         }
         if (notice != null && !isRecording) {
@@ -234,7 +260,8 @@ internal fun MapScreen(
             MapControls(
                 filter = filter,
                 showSpeed = showSpeed,
-                canZoomForMore = pilotViewport?.hasMore == true,
+                showSpeedControl = !overview || isRecording,
+                canZoomForMore = overview || pilotViewport?.hasMore == true,
                 isRecording = isRecording,
                 showLegend = showLegend,
                 onFilter = {
@@ -320,6 +347,7 @@ private fun MapLibreMap.nearestRoad(pixel: PointF, radius: Float, isRecording: B
 }
 
 private fun MapLibreMap.viewportBbox(): String? {
+    if (cameraPosition.zoom < COVERAGE_MAX_ZOOM + 1) return null
     val bounds = projection.visibleRegion.latLngBounds
     val west = bounds.longitudeWest
     val east = bounds.longitudeEast
@@ -335,6 +363,7 @@ private fun MapLibreMap.viewportBbox(): String? {
 private fun MapControls(
     filter: MapFilter,
     showSpeed: Boolean,
+    showSpeedControl: Boolean,
     canZoomForMore: Boolean,
     isRecording: Boolean,
     showLegend: Boolean,
@@ -370,11 +399,13 @@ private fun MapControls(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(
-                    selected = showSpeed,
-                    onClick = onShowSpeed,
-                    label = { Text(stringResource(R.string.map_show_speed)) },
-                )
+                if (showSpeedControl) {
+                    FilterChip(
+                        selected = showSpeed,
+                        onClick = onShowSpeed,
+                        label = { Text(stringResource(R.string.map_show_speed)) },
+                    )
+                }
                 TextButton(onClick = onToggleLegend) {
                     Text(stringResource(if (showLegend) R.string.map_hide_legend else R.string.map_show_legend))
                 }
@@ -415,6 +446,30 @@ private fun LegendRow(color: ComposeColor, label: String, isLine: Boolean) {
     }
 }
 
+private fun Style.addNationalCoverageLayer() {
+    val tiles = TileSet("3.0.0", "${BuildConfig.API_BASE_URL}/v1/public/map/tiles/{z}/{x}/{y}.mvt").apply {
+        maxZoom = COVERAGE_MAX_ZOOM
+    }
+    addSource(VectorSource(COVERAGE_LAYER, tiles))
+    addLayer(
+        CircleLayer(COVERAGE_LAYER, COVERAGE_LAYER)
+            .withSourceLayer("coverage")
+            .withProperties(
+                PropertyFactory.circleColor(roadQualityColor()),
+                PropertyFactory.circleRadius(5f),
+                PropertyFactory.circleStrokeWidth(1f),
+                PropertyFactory.circleStrokeColor(Color.WHITE),
+            ),
+    )
+}
+
+private fun roadQualityColor(): Expression =
+    Expression.match(
+        Expression.get(MAP_QUALITY),
+        Expression.color(Color.GRAY),
+        *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
+    )
+
 /** Road segments colored by quality, with potholes and speed bumps as dots on top. */
 private fun Style.addDetectionLayers(layers: DetectionLayers) {
     val live = layers == DetectionLayers.LIVE
@@ -422,13 +477,7 @@ private fun Style.addDetectionLayers(layers: DetectionLayers) {
     val segments = LineLayer(layers.segments, layers.source)
         .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("segment")))
         .withProperties(
-            PropertyFactory.lineColor(
-                Expression.match(
-                    Expression.get(MAP_QUALITY),
-                    Expression.color(Color.GRAY),
-                    *RoadQuality.entries.map { Expression.stop(it.code, Expression.color(it.color)) }.toTypedArray(),
-                ),
-            ),
+            PropertyFactory.lineColor(roadQualityColor()),
             PropertyFactory.lineWidth(
                 Expression.interpolate(
                     Expression.linear(),
@@ -498,6 +547,10 @@ private fun Style.applyFilters(filter: MapFilter, showSpeed: Boolean, isRecordin
     val eventFilter = filter.event?.let {
         Expression.all(events, Expression.eq(Expression.get("type"), Expression.literal(it.code)))
     } ?: events
+    getLayerAs<CircleLayer>(COVERAGE_LAYER)?.setFilter(
+        filter.count?.let { Expression.gt(Expression.get(it), Expression.literal(0)) }
+            ?: Expression.eq(Expression.get("kind"), Expression.literal("coverage")),
+    )
     DetectionLayers.entries.forEach { layers ->
         val lines = if (layers == DetectionLayers.SHARED) segmentFilter else segments
         getLayerAs<LineLayer>(layers.segments)?.setFilter(lines)

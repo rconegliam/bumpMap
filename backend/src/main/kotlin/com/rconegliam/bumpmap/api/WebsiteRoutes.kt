@@ -64,6 +64,9 @@ internal fun Route.websiteRoutes(adSense: AdSense? = null) {
     get("/privacidade") {
         call.respondWebsiteResource("web/privacy.html")
     }
+    get("/suporte") {
+        call.respondWebsiteResource("web/support.html")
+    }
     get("/painel") {
         call.respondWebsiteResource("web/dashboard.html")
     }
