@@ -74,6 +74,7 @@ import kotlinx.coroutines.withContext
 import com.rconegliam.bumpmap.ui.currentLocale
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
@@ -115,6 +116,8 @@ private enum class MapFilter(val label: Int, val event: EventType?, val count: S
 internal fun MapScreen(
     followMode: MapFollowMode,
     onFollowModeChange: (MapFollowMode) -> Unit,
+    mapTarget: MapTarget?,
+    onMapTargetConsumed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -141,6 +144,7 @@ internal fun MapScreen(
     val showSpeed = speedPreference ?: isRecording
     var selection by remember(isRecording) { mutableStateOf<RoadSelection?>(null) }
     val tapRadius = with(LocalDensity.current) { 12.dp.toPx() }
+    val targetPadding = with(LocalDensity.current) { 32.dp.roundToPx() }
     val features = remember(pilotViewport) {
         pilotViewport?.features.orEmpty().distinctBy { it.id() }.onEach { feature ->
             RoadMapMetrics.from(feature)?.let { feature.addStringProperty(MAP_QUALITY, it.quality.code) }
@@ -178,6 +182,24 @@ internal fun MapScreen(
     }
     LaunchedEffect(loadedStyle, filter, showSpeed, isRecording) {
         loadedStyle?.applyFilters(filter, showSpeed, isRecording)
+    }
+    LaunchedEffect(map, loadedStyle, mapSize, mapTarget, targetPadding) {
+        val currentMap = map ?: return@LaunchedEffect
+        val target = mapTarget ?: return@LaunchedEffect
+        if (loadedStyle == null || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
+        val padding = minOf(targetPadding, mapSize.width / 4, mapSize.height / 4)
+        currentMap.cameraPosition = when (target) {
+            is MapTarget.Point -> CameraPosition.Builder()
+                .target(LatLng(target.latitude, target.longitude)).zoom(target.zoom).build()
+            is MapTarget.Bounds -> {
+                val bounds = LatLngBounds.from(target.north, target.east, target.south, target.west)
+                val camera = currentMap.getCameraForLatLngBounds(bounds, IntArray(4) { padding })
+                if (camera != null) CameraPosition.Builder(camera).zoom(minOf(camera.zoom, target.maxZoom)).build()
+                else CameraPosition.Builder().target(bounds.center).zoom(target.maxZoom).build()
+            }
+        }
+        viewport.value = currentMap.viewportBbox()
+        onMapTargetConsumed()
     }
     DisposableEffect(map, tapRadius, isRecording) {
         val currentMap = map ?: return@DisposableEffect onDispose {}

@@ -24,6 +24,7 @@ internal data class MapStatisticsItem(
     val potholes: Long,
     @SerialName("speed_bumps") val speedBumps: Long,
     @SerialName("ranking_position") val rankingPosition: Long? = null,
+    val bounds: List<Double>? = null,
 )
 
 @Serializable
@@ -138,6 +139,9 @@ private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsIt
         potholes = getLong("potholes"),
         speedBumps = getLong("speed_bumps"),
         rankingPosition = getLong("ranking_position").takeUnless { wasNull() },
+        bounds = getDouble("west").takeUnless { wasNull() }?.let {
+            listOf(it, getDouble("south"), getDouble("east"), getDouble("north"))
+        },
     )
 }
 
@@ -165,6 +169,7 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
     return """
         WITH $scopedAreas matched AS (
             SELECT area.id AS area_id, $streetName AS street_name,
+                   observation.geometry,
                    ST_Length(observation.geometry::geography) AS length_metres,
                    (props.value->>'speed_kmh')::double precision AS speed_kmh,
                    (props.value->>'roughness')::double precision AS roughness,
@@ -198,12 +203,13 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
                    AVG(speed_kmh) AS average_speed_kmh,
                    AVG(bumpmap_map_penalty(COALESCE(bumpmap_pavement_score(roughness), score),
                                            potholes)) AS average_penalty_points,
-                   SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps
+                   SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps, ST_Extent(geometry) AS extent
             FROM matched
             GROUP BY area_id, street_name
         )
         SELECT totals.total, page.*, area.name AS area_name, parent.name AS parent_name,
-               grandparent.name AS grandparent_name
+               grandparent.name AS grandparent_name,
+               ST_XMin(extent) AS west, ST_YMin(extent) AS south, ST_XMax(extent) AS east, ST_YMax(extent) AS north
         FROM (SELECT COUNT(*) AS total FROM grouped) totals
         LEFT JOIN (
             SELECT grouped.*, $rank AS ranking_position $place

@@ -1,4 +1,5 @@
 import { sortableHeading } from "./table-sort.js";
+import { validBounds } from "./map-target.js";
 
 const pageSize = 20;
 const viewLevels = { cities: "city", states: "state", countries: "country" };
@@ -56,7 +57,7 @@ const messages = {
     },
 };
 
-export function createStatistics(root) {
+export function createStatistics(root, { onSelectPlace } = {}) {
     const doc = root.ownerDocument;
     const element = (tag, className) => {
         const node = doc.createElement(tag);
@@ -218,7 +219,15 @@ export function createStatistics(root) {
             }
             const name = element("th", "stats-place");
             name.scope = "row";
-            name.textContent = item.name;
+            if (onSelectPlace && validBounds(item.bounds)) {
+                const link = element("button", "map-link");
+                link.type = "button";
+                link.textContent = item.name;
+                link.addEventListener("click", () => onSelectPlace(item, currentLevel));
+                name.append(link);
+            } else {
+                name.textContent = item.name;
+            }
             const places = parents.map(key => item[key]).filter(value => typeof value === "string" && value);
             if (places.length) {
                 const location = element("span", "stats-location");

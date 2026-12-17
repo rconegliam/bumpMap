@@ -1,6 +1,7 @@
 import { messages } from "./messages.js";
 import { addObservationLayers, colors, source, styleUrl } from "./observation-layers.js";
 import { sortableHeading } from "./table-sort.js";
+import { focusMap, validBounds, validPoint } from "./map-target.js";
 
 const municipal = {
     "pt-BR": {
@@ -49,6 +50,7 @@ let map;
 let popup;
 let mapReady = false;
 let mapStarted = false;
+let mapTarget;
 const generatedAt = new Date();
 const tableSorts = new Map();
 
@@ -88,12 +90,42 @@ function translate() {
     byId("municipal-back").href = url("/painel");
 }
 
-function coordinateLink(row) {
-    const latitude = row.latitude.toFixed(5);
-    const longitude = row.longitude.toFixed(5);
-    const link = element("a", `${latitude}, ${longitude}`);
-    link.href = `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=18/${latitude}/${longitude}`;
+function applyMapTarget() {
+    if (!mapReady || !mapTarget) return;
+    const target = mapTarget;
+    mapTarget = undefined;
+    popup?.remove();
+    focusMap(map, target, 28);
+    byId("municipal-map").scrollIntoView({ block: "nearest" });
+}
+
+function mapLink(label, target) {
+    if (!target) return label;
+    const link = element(report ? "a" : "button", label);
+    link.className = "map-link";
+    if (report) {
+        const search = new URLSearchParams(target.bounds ? { bounds: target.bounds.join(","), zoom: target.maxZoom }
+            : { lat: target.center[1], lon: target.center[0], zoom: target.zoom });
+        link.href = "/?" + search;
+    } else {
+        link.type = "button";
+        link.addEventListener("click", () => {
+            mapTarget = target;
+            applyMapTarget();
+        });
+    }
     return link;
+}
+
+function segmentLink(row, name) {
+    const { latitude, longitude } = row;
+    if (!validPoint(longitude, latitude)) return name ? row.name : "—";
+    const label = name ? row.name : `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+    return mapLink(label, { center: [longitude, latitude], zoom: 17 });
+}
+
+function boundsLink(label, bounds, maxZoom) {
+    return mapLink(label, validBounds(bounds) ? { bounds, maxZoom } : null);
 }
 
 function renderTable(root, rows, columns) {
@@ -185,7 +217,13 @@ function render() {
         return tile;
     }));
     byId("municipal-updated").textContent = `${t("lastUpdate")}: ${summary.last_update ? date(summary.last_update) : t("unavailable")}`;
-    byId("report-meta").textContent = `${data.city.name} · ${t("generated")} ${date(generatedAt)} · ${t("period")}`;
+    const cityLink = boundsLink(data.city.name, data.bounds, 12);
+    if (report) {
+        byId("report-meta").replaceChildren(cityLink, ` · ${t("generated")} ${date(generatedAt)} · ${t("period")}`);
+    } else {
+        byId("municipal-city-map").replaceChildren(cityLink);
+        byId("municipal-city-map").hidden = false;
+    }
     const total = qualityKeys.reduce((sum, key) => sum + summary.quality[key], 0);
     byId("municipal-quality").replaceChildren(...qualityKeys.map(key => {
         const item = element("li");
@@ -198,15 +236,16 @@ function render() {
     }));
     const rank = ["#", (_, rank) => String(rank), (_, rank) => rank];
     const name = row => row.name;
-    const street = ["street", name, name];
     const field = key => [key, row => number(row[key]), row => row[key]];
     renderTable(byId("municipal-segments"), data.segments, [
-        rank, street, field("penalty"), ["quality", row => t(row.quality), row => qualityKeys.indexOf(row.quality)],
+        rank, ["street", row => segmentLink(row, true), name],
+        field("penalty"), ["quality", row => t(row.quality), row => qualityKeys.indexOf(row.quality)],
         field("potholes"),
-        field("speed_bumps"), field("passages"), ["location", coordinateLink, row => [row.latitude, row.longitude]],
+        field("speed_bumps"), field("passages"), ["location", row => segmentLink(row, false), row => [row.latitude, row.longitude]],
     ]);
     renderTable(byId("municipal-streets"), data.streets, [
-        rank, street, field("penalty"), field("segments"), field("potholes"), field("speed_bumps"),
+        rank, ["street", row => boundsLink(row.name, row.bounds, 16), name],
+        field("penalty"), field("segments"), field("potholes"), field("speed_bumps"),
     ]);
     drawOverview();
 }
@@ -217,7 +256,8 @@ function renderMap() {
     popup?.remove();
     map.getSource(source).setData(data.map);
     map.resize();
-    map.fitBounds([[west, south], [east, north]], { padding: 28, maxZoom: 15, duration: 0 });
+    if (mapTarget) applyMapTarget();
+    else map.fitBounds([[west, south], [east, north]], { padding: 28, maxZoom: 15, duration: 0 });
 }
 
 function initMap() {
@@ -269,6 +309,8 @@ function showStatus(key) {
 async function load() {
     request?.abort();
     const active = request = new AbortController();
+    mapTarget = undefined;
+    byId("municipal-city-map").hidden = true;
     cityControl.disabled = true;
     content.hidden = byId("municipal-print").hidden = byId("municipal-report").hidden = true;
     showStatus("loading");

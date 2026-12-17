@@ -114,7 +114,9 @@ private val municipalSql = """
         FROM segments ORDER BY penalty DESC, id LIMIT 50
     ), streets AS (
         SELECT name, COUNT(*) AS segments, ROUND(AVG(penalty), 1) AS penalty,
-               SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps
+               SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps,
+               jsonb_build_array(ST_XMin(ST_Extent(geom)), ST_YMin(ST_Extent(geom)),
+                                 ST_XMax(ST_Extent(geom)), ST_YMax(ST_Extent(geom))) AS bounds
         FROM segments GROUP BY name
         ORDER BY AVG(penalty) DESC, name COLLATE "C" LIMIT 50
     ), obstacles AS (

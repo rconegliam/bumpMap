@@ -115,7 +115,7 @@
     <string name="report_top_streets">Streets with the highest average penalty</string>
     <string name="report_segment_count">Segments · %1$s</string>
     <string name="report_segment_passages">Passages · %1$s</string>
-    <string name="report_segment_location">View on OpenStreetMap</string>
+    <string name="report_segment_location">View on map</string>
     <string name="report_rank">%1$d. %2$s</string>
     <string name="report_penalty">Penalty · %1$s</string>
     <string name="report_empty">There are no measurements to rank yet.</string>
