@@ -7,7 +7,7 @@ import { focusMap, targetFromSearch } from "./map-target.js";
 const quality = new Set(["good", "fair", "poor", "bad"]);
 const eventTypes = new Set(["pothole", "speed_bump"]);
 const pilotBounds = [[-46.89, -23.60], [-46.61, -23.48]];
-const placeZoom = { street: 16, city: 12, state: 8, country: 5 };
+const placeZoom = { street: 16, city: 12, state: 12, country: 12 };
 const maxBoxSpan = 1;
 const maxPages = 20;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
