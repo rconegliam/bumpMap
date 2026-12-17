@@ -217,15 +217,19 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
     """.trimIndent()
 }
 
-// ST_DWithin can use a GiST index on geom::geography. Use exact metres to select one of the nearby ways.
+// OFFSET 0 keeps the 25 m geography index scan separate from the broad city intersection.
 private val STREET_MATCH = """
     JOIN LATERAL (
-        SELECT btrim(way.name) AS name
-        FROM map_street_ways way
-        WHERE btrim(way.name) <> ''
-          AND ST_DWithin(way.geom::geography, midpoint.geom::geography, 25)
-          AND ST_Intersects(way.geom, area.geom)
-        ORDER BY ST_Distance(way.geom::geography, midpoint.geom::geography), way.id COLLATE "C"
+        SELECT btrim(nearby.name) AS name
+        FROM (
+            SELECT way.id, way.name, way.geom
+            FROM map_street_ways way
+            WHERE ST_DWithin(way.geom::geography, midpoint.geom::geography, 25)
+            OFFSET 0
+        ) nearby
+        WHERE btrim(nearby.name) <> ''
+          AND ST_Intersects(nearby.geom, area.geom)
+        ORDER BY ST_Distance(nearby.geom::geography, midpoint.geom::geography), nearby.id COLLATE "C"
         LIMIT 1
     ) street ON true
 """.trimIndent()

@@ -164,6 +164,35 @@ class MapStatisticsApiTest {
         }
     }
 
+    @Test
+    fun ranksANearbyStreetInsideTheSegmentsCityOverACloserStreetOutsideIt() = withSchema { database ->
+        database.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute(
+                    """
+                    INSERT INTO map_street_ways VALUES
+                        ('inside', 'Inside Road', ST_GeomFromText('LINESTRING (0.0098 0.0119, 0.0098 0.0121)', 4326)),
+                        ('outside', 'Outside Road', ST_GeomFromText('LINESTRING (0.01002 0.0119, 0.01002 0.0121)', 4326))
+                    """.trimIndent()
+                )
+            }
+        }
+        assertTrue(ObservationStore(database).save(listOf(Observation(
+            "Feature", UUID.randomUUID().toString(),
+            Json.decodeFromString("""{"type":"LineString","coordinates":[[0.0099,0.012],[0.01,0.012]]}"""),
+            ObservationProperties(
+                kind = "segment", speedKmh = 60.0, quality = "good", score = 70, roughness = 0.5,
+                recordingId = UUID.randomUUID().toString(), potholes = 0, speedBumps = 0,
+            ),
+        ))))
+        testApplication {
+            application { statisticsApi(database) }
+            val item = client.statistics("level=street").items.single()
+            assertEquals("Inside Road", item.name)
+            assertEquals("Alpha", item.city)
+        }
+    }
+
     private fun Application.statisticsApi(database: DataSource) {
         bumpMapApi(ObservationStore(database), RecordingStore(database), WRITE_TOKEN, READ_TOKEN)
     }
