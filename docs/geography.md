@@ -8,6 +8,29 @@ the existing PostGIS connection variables. No additional service, startup
 download, API key or observation-time geocoding is needed. Flyway applies
 V6 once per database; its transaction and ID-based upserts allow safe replay.
 
+## São Paulo highway expansion (V18)
+
+V18 adds major São Paulo roads, including the Castello Branco (SP-280).
+It uses the OpenStreetMap `motorway`, `trunk`, `primary` and `secondary`
+classes and their links, applying the same access filters as V6. It uses
+the road reference where a name is unavailable. Existing way IDs and
+matched measurements are kept. The migration tries matching previously
+unmatched measurements against the expanded network using the normal
+public-map eligibility and 35-metre matching rules.
+
+The snapshot contains 109,775 ways and is 9,503,647 bytes compressed
+(SHA-256 `f028907c46bee1ef216d75ff84226d899cdd0d56081d976f212a10168b17f02d`).
+The source is the OpenStreetMap France São Paulo extract linked below,
+replication sequence 7409849 at `2026-12-11T00:55:29Z` (PBF SHA-256
+`f9ea05cb5d51dcaaaa4f8cc9586aa5fb62761c576f7d3cee234fe61f25674a4d`).
+The attribution and ODbL terms below also apply to this snapshot.
+
+```sh
+python backend/geography/build_highway_snapshot.py \
+  --osm-pbf "$cache/sao-paulo.osm.pbf" \
+  --output backend/src/main/resources/geography/v18-sp-highways.csv.gz
+```
+
 ## Capital-city expansion (V16)
 
 V16 adds the 26 Brazilian capitals not in V6 and their 26 federative
@@ -96,11 +119,10 @@ with ID `osm-way-<OSM way ID>`, not a unique ID for an entire named street.
   or identify the correct street at a junction or overpass. This is not a
   routing graph: it does not model connectivity, turn restrictions,
   conditional access or live changes.
-- The four simplified polygons and two-city road footprint are pilot
-  coverage, not a nationwide address or boundary authority. Outside the
-  pilot cities, a state or country match can still be returned without a
-  street; outside Brazil, neither is generally available. Do not invent
-  a city or a street for unmatched observations.
+- Outside the covered municipalities and São Paulo highway network, a
+  state or country match can still be returned without a street. Outside
+  Brazil, neither is generally available. Do not invent a city or a street
+  for unmatched observations.
 
 ## Rebuilding and publishing a refresh
 
