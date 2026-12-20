@@ -59,7 +59,7 @@
         <item quantity="other">%1$d envios pendentes (%2$s)</item>
     </plurals>
     <string name="uploads_done">Nenhum envio pendente.</string>
-    <string name="uploads_note">O app prepara um envio a cada cinco minutos e ao encerrar a gravação. O celular remove cada bloco depois que o servidor confirma o recebimento.</string>
+    <string name="uploads_note">O app prepara um envio a cada minuto e ao encerrar a gravação. O celular remove cada bloco depois que o servidor confirma o recebimento.</string>
     <string name="uploads_retry">Tentar agora</string>
     <plurals name="map_pending_upload_blocks">
         <item quantity="one">%1$d bloco pendente de envio</item>

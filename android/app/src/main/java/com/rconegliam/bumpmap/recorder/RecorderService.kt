@@ -57,7 +57,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         private const val SENSOR_PERIOD_US = 10_000 // 100 Hz
         private const val GPS_INTERVAL_MS = 1_000L
         private const val PUBLISH_INTERVAL_MS = 1_000L
-        private const val SUMMARY_INTERVAL_MS = 5 * 60_000L
+        private const val SUMMARY_INTERVAL_MS = 60_000L
         private const val SUMMARY_CLOSE_GRACE_MS = 1_000L
         private const val WAKE_LOCK_TIMEOUT_MS = SUMMARY_INTERVAL_MS + 60_000L
         private const val GRAVITY_LOW_PASS = 0.9f

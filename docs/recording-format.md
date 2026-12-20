@@ -1,8 +1,8 @@
 # Recording formats
 
-Android 0.2.4 and later analyze sensor and GPS readings in memory. Every five
-minutes and when recording stops, the phone queues a block of measured road
-segments and detected obstacles. It removes each block after the server confirms
+Android 0.2.4 and later analyze sensor and GPS readings in memory. The current
+version queues a block of measured road segments and detected obstacles every
+minute and when recording stops. It removes each block after the server confirms
 all its observations. Pending blocks upload when an allowed connection returns.
 
 The phone uses elapsed times to associate detections with segments across block
