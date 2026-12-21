@@ -12,16 +12,33 @@ android {
         applicationId = "com.rconegliam.bumpmap"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.2.20"
+        versionCode = 23
+        versionName = "0.2.21"
         resourceConfigurations += listOf("en", "pt-rBR")
         val apiBaseUrl = providers.gradleProperty("bumpmap.apiBaseUrl")
             .getOrElse("https://bumpmap.coneglis.com")
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
+    // A stable key lets Android install updates over earlier builds.
+    // Without it, each machine signs with its own generated debug key.
+    val fixedKeystore = providers.environmentVariable("BUMPMAP_KEYSTORE_FILE").orNull?.takeIf(String::isNotBlank)
+    val fixedSigning = fixedKeystore?.let { path ->
+        val password = providers.environmentVariable("BUMPMAP_KEYSTORE_PASSWORD").get()
+        signingConfigs.create("fixed") {
+            storeFile = file(path)
+            storePassword = password
+            keyAlias = "bumpmap"
+            keyPassword = password
+        }
+    }
+
     buildTypes {
+        debug {
+            fixedSigning?.let { signingConfig = it }
+        }
         release {
+            fixedSigning?.let { signingConfig = it }
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

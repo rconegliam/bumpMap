@@ -18,6 +18,20 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # Only main builds get the fixed key; pull requests use a temporary debug key.
+      - name: Load the fixed signing key
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BUMPMAP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BUMPMAP_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Fixed signing key is not configured; this APK cannot update installed ones."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/bumpmap.keystore"
+          echo "BUMPMAP_KEYSTORE_FILE=$RUNNER_TEMP/bumpmap.keystore" >> "$GITHUB_ENV"
+          echo "BUMPMAP_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
       - name: Lint, unit tests and debug APK
         run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
