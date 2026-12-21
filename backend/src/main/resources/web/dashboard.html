@@ -6,9 +6,9 @@
     <meta name="referrer" content="no-referrer">
     <title>BumpMap — Painel municipal</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
-    <link rel="stylesheet" href="/assets/app.css">
-    <link rel="stylesheet" href="/assets/dashboard.css">
-    <script type="module" src="/assets/dashboard.js"></script>
+    <link rel="stylesheet" href="/assets/app.css?v=2">
+    <link rel="stylesheet" href="/assets/dashboard.css?v=2">
+    <script type="module" src="/assets/dashboard.js?v=2"></script>
 </head>
 <body class="municipal">
     <header class="top">
@@ -27,6 +27,7 @@
             <h1 data-text="municipalDashboard">Painel municipal</h1>
             <p class="intro-copy" data-text="dashboardIntro">Acompanhe as medições e priorize vistorias nos trechos com maior pontuação de penalidade.</p>
             <div class="dashboard-actions">
+                <label class="city-control"><span data-text="state">Estado</span> <select id="municipal-state" disabled></select></label>
                 <label class="city-control"><span data-text="city">Município</span> <select id="municipal-city" disabled></select></label>
                 <span id="municipal-city-map" hidden></span>
                 <a class="action" id="municipal-report" hidden data-text="openReport">Relatório para PDF</a>

@@ -33,6 +33,7 @@ class WebsiteRoutesTest {
                 assertEquals(ContentType.Text.CSS, css.contentType()?.withoutParameters())
                 assertEquals("body { color: black; }", css.bodyAsText().trim())
                 assertEquals("nosniff", css.headers["X-Content-Type-Options"])
+                assertEquals("no-cache", css.headers["Cache-Control"])
 
                 for (path in listOf(
                     "/assets", "/assets/missing.js", "/assets/nested", "/assets/%2e%2e/index.html",

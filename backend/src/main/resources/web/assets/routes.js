@@ -1,13 +1,13 @@
 const copy = {
     "pt-BR": {
         title: "Rota de carro",
-        help: "Clique no mapa ou digite longitude, latitude em graus decimais, com ponto decimal.",
+        help: "Use o alvo para marcar no mapa ou digite longitude, latitude com ponto decimal.",
         from: "Origem",
         to: "Destino",
         pickFrom: "Marcar origem no mapa",
         pickTo: "Marcar destino no mapa",
-        selectingFrom: "Clique no mapa para escolher a origem.",
-        selectingTo: "Clique no mapa para escolher o destino.",
+        selectingFrom: "Escolha a origem no mapa.",
+        selectingTo: "Escolha o destino no mapa.",
         build: "Traçar rota",
         clear: "Limpar",
         retry: "Tentar novamente",
@@ -29,13 +29,13 @@ const copy = {
     },
     en: {
         title: "Driving route",
-        help: "Click the map or type longitude, latitude in decimal degrees, using a decimal point.",
+        help: "Use the target to pick on the map, or type longitude, latitude using a decimal point.",
         from: "Origin",
         to: "Destination",
         pickFrom: "Pick origin on the map",
         pickTo: "Pick destination on the map",
-        selectingFrom: "Click the map to choose the origin.",
-        selectingTo: "Click the map to choose the destination.",
+        selectingFrom: "Pick the origin on the map.",
+        selectingTo: "Pick the destination on the map.",
         build: "Find route",
         clear: "Clear",
         retry: "Try again",
@@ -133,7 +133,7 @@ function addRouteLayers(map) {
     });
 }
 
-function fitRoute(map, coordinates) {
+function fitRoute(map, coordinates, padding) {
     let [west, south] = coordinates[0];
     let east = west;
     let north = south;
@@ -144,33 +144,37 @@ function fitRoute(map, coordinates) {
         north = Math.max(north, lat);
     }
     if (east - west > 180) return;
-    const bounds = map.getBounds();
+    const { width, height } = map.getContainer().getBoundingClientRect();
     const corners = [[west, south], [east, north]];
-    if (!corners.every(point => bounds.contains(point))) {
-        map.fitBounds(corners, { padding: 34, maxZoom: 15, duration: 0 });
-    }
+    const visible = corners.every(corner => {
+        const { x, y } = map.project(corner);
+        return x >= padding.left && x <= width - padding.right && y >= padding.top && y <= height - padding.bottom;
+    });
+    if (!visible) map.fitBounds(corners, { padding, maxZoom: 15, duration: 0 });
 }
 
 /**
  * Mount once after the existing MapLibre style has loaded. The host owns the shared map click
  * and cursor handlers. Call handleMapClick(event) before inspecting observations and use
- * isPicking() to give the crosshair priority on mousemove.
+ * isPicking() to give the crosshair priority on mousemove. getPadding() returns the map edges
+ * covered by the host's controls.
  */
-export function createRoutePlanner({ root, map }) {
+export function createRoutePlanner({ root, map, getPadding }) {
     root.classList.add("route-planner");
     root.innerHTML = `
         <h3 data-route-text="title"></h3>
         <p class="route-planner-help" id="route-planner-coordinate-help" data-route-text="help"></p>
         <p class="route-planner-help route-planner-privacy" hidden data-route-text="privacy"></p>
         <form autocomplete="off">
-            <label for="route-planner-from">A · <span data-route-text="from"></span></label>
-            <input type="text" id="route-planner-from" maxlength="32" spellcheck="false"
-                aria-describedby="route-planner-coordinate-help" placeholder="-46.87, -23.51">
-            <button type="button" data-route-pick="from" data-route-text="pickFrom" aria-pressed="false"></button>
-            <label for="route-planner-to">B · <span data-route-text="to"></span></label>
-            <input type="text" id="route-planner-to" maxlength="32" spellcheck="false"
-                aria-describedby="route-planner-coordinate-help" placeholder="-46.86, -23.51">
-            <button type="button" data-route-pick="to" data-route-text="pickTo" aria-pressed="false"></button>
+            ${sides.map((side, index) => `
+            <label for="route-planner-${side}"><b class="route-planner-badge">${"AB"[index]}</b> <span data-route-text="${side}"></span></label>
+            <div class="route-planner-point">
+                <input type="text" id="route-planner-${side}" maxlength="32" spellcheck="false"
+                    aria-describedby="route-planner-coordinate-help" placeholder="${["-46.87, -23.51", "-46.86, -23.51"][index]}">
+                <button type="button" data-route-pick="${side}" data-route-label="${index ? "pickTo" : "pickFrom"}" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>
+                </button>
+            </div>`).join("")}
             <div class="route-planner-actions">
                 <button class="primary" type="submit"></button>
                 <button type="button" class="route-planner-clear" data-route-text="clear"></button>
@@ -192,6 +196,7 @@ export function createRoutePlanner({ root, map }) {
     const credit = root.querySelector(".route-planner-credit");
     const privacy = root.querySelector(".route-planner-privacy");
     const labels = root.querySelectorAll("[data-route-text]");
+    const iconLabels = root.querySelectorAll("[data-route-label]");
     addRouteLayers(map);
 
     let language = "pt-BR";
@@ -336,7 +341,7 @@ export function createRoutePlanner({ root, map }) {
             if (!response.ok) throw new Error(value?.error);
             route = parseRoute(value);
             showOverlay();
-            fitRoute(map, [from, ...route.geometry.coordinates, to]);
+            fitRoute(map, [from, ...route.geometry.coordinates, to], getPadding());
         } catch (error) {
             if (routeRequest !== controller) return;
             notice = error.message === "invalid_route_points" ? "invalid" :
@@ -353,6 +358,10 @@ export function createRoutePlanner({ root, map }) {
     function setLanguage(value) {
         language = value === "en" ? "en" : "pt-BR";
         for (const label of labels) label.textContent = copy[language][label.dataset.routeText];
+        for (const icon of iconLabels) {
+            icon.title = copy[language][icon.dataset.routeLabel];
+            icon.setAttribute("aria-label", icon.title);
+        }
         render();
     }
 

@@ -1,6 +1,6 @@
-import { messages } from "./messages.js";
-import { createRoutePlanner } from "./routes.js";
-import { createStatistics } from "./statistics.js";
+import { messages } from "./messages.js?v=2";
+import { createRoutePlanner } from "./routes.js?v=2";
+import { createStatistics } from "./statistics.js?v=2";
 import { addObservationLayers, isEvent, isSegment, source, styleUrl } from "./observation-layers.js";
 import { focusMap, targetFromSearch } from "./map-target.js";
 
@@ -10,6 +10,8 @@ const pilotBounds = [[-46.89, -23.60], [-46.61, -23.48]];
 const placeZoom = { street: 16, city: 12, state: 12, country: 12 };
 const maxBoxSpan = 1;
 const maxPages = 20;
+const legendPreference = "bumpmap.legend";
+const busy = new Set(["mapLoading", "loading", "moving"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const collection = features => ({ type: "FeatureCollection", features });
 const boundedCoordinate = (value, max) => +Math.max(-max, Math.min(max, value)).toFixed(6);
@@ -20,7 +22,12 @@ const speedToggle = document.querySelector("#speeds");
 const filters = document.querySelectorAll("[name=layer-filter]");
 const localeButtons = document.querySelectorAll("[data-language]");
 const tabs = [...document.querySelectorAll("[role=tab][data-view]")];
-const mapAbout = document.querySelector("#map-about");
+const mapTools = document.querySelector(".map-top");
+const routeToggle = document.querySelector("#route-toggle");
+const routePanel = document.querySelector("#route-panel");
+const legendToggle = document.querySelector("#legend-toggle");
+const legendPanel = document.querySelector("#legend-panel");
+const aboutDialog = document.querySelector("#about-dialog");
 const statisticsRoot = document.createElement("div");
 const statistics = createStatistics(statisticsRoot, { onSelectPlace: selectPlace });
 
@@ -46,7 +53,7 @@ function showStatus(key, error = false) {
     statusKey = key;
     statusError = error;
     status.textContent = t(key);
-    status.dataset.error = String(error);
+    status.dataset.state = error ? "error" : busy.has(key) ? "busy" : key === "loaded" ? "idle" : "info";
 }
 
 function updateMapLabels() {
@@ -69,7 +76,10 @@ function setLanguage(value) {
     document.documentElement.lang = value;
     document.title = `BumpMap — ${t("map")}`;
     for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
-    for (const node of document.querySelectorAll("[data-label]")) node.setAttribute("aria-label", t(node.dataset.label));
+    for (const node of document.querySelectorAll("[data-label]")) {
+        node.setAttribute("aria-label", t(node.dataset.label));
+        if (node.title) node.title = t(node.dataset.label);
+    }
     for (const button of localeButtons) button.setAttribute("aria-pressed", String(button.dataset.language === value));
     showStatus(statusKey, statusError);
     statistics.setLanguage(value);
@@ -166,6 +176,7 @@ async function loadViewport(forceRefresh = false) {
     if (!mapReady || activeView !== "map") return;
     const { bbox, error } = viewportBox();
     if (error) {
+        clearMap();
         showStatus(error, error !== "zoom");
         return;
     }
@@ -275,7 +286,34 @@ function applyMapTarget() {
     if (!mapReady || activeView !== "map" || !mapTarget) return;
     const target = mapTarget;
     mapTarget = null;
-    focusMap(map, target, 24);
+    focusMap(map, target, mapPadding());
+}
+
+/** Keeps fitted places clear of the controls floating over the map. */
+function mapPadding(gap = 24) {
+    const { width, height } = map.getContainer().getBoundingClientRect();
+    const panel = routePanel.hidden ? null : routePanel.getBoundingClientRect();
+    const beside = panel && panel.width < width / 2;
+    const covered = beside ? mapTools.firstElementChild : mapTools;
+    const top = covered.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top;
+    return {
+        top: Math.min(top + gap, height / 2),
+        left: beside ? Math.min(panel.width + gap * 2, width / 2) : gap,
+        right: gap, bottom: Math.min(gap * 2, height / 4),
+    };
+}
+
+function togglePanel(button, panel, open) {
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+}
+
+function storedLegend() {
+    try {
+        return localStorage.getItem(legendPreference) === "shown";
+    } catch {
+        return false;
+    }
 }
 
 function initMap() {
@@ -286,14 +324,14 @@ function initMap() {
     try {
         map = new maplibregl.Map({
             container: "map", style: styleUrl, bounds: pilotBounds,
-            fitBoundsOptions: { padding: 24, maxZoom: 12 },
+            fitBoundsOptions: { padding: { top: 72, right: 24, bottom: 48, left: 24 }, maxZoom: 12 },
             renderWorldCopies: false, dragRotate: false, pitchWithRotate: false,
         });
     } catch {
         showStatus("mapError", true);
         return;
     }
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
     updateMapLabels();
     map.on("error", () => {
         if (!mapReady) {
@@ -307,8 +345,10 @@ function initMap() {
         routePlanner = createRoutePlanner({
             root: document.querySelector("#route-planner"),
             map,
+            getPadding: mapPadding,
         });
         routePlanner.setLanguage(language);
+        routeToggle.disabled = false;
         updateLayers();
         updateMapLabels();
         applyMapTarget();
@@ -317,7 +357,7 @@ function initMap() {
     map.on("movestart", () => {
         cancelRequest();
         if (!mapReady || activeView !== "map") return;
-        clearMap();
+        popup?.remove();
         showStatus("moving");
     });
     map.on("moveend", () => {
@@ -348,7 +388,7 @@ function switchView(view) {
         tab.setAttribute("aria-selected", String(active));
         document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
     }
-    mapAbout.hidden = view !== "map";
+    document.body.dataset.view = view;
     if (view === "map") {
         statistics.hide();
         map?.resize();
@@ -369,6 +409,19 @@ refresh.addEventListener("click", () => {
     loadViewport(true);
 });
 speedToggle.addEventListener("change", updateLayers);
+routeToggle.addEventListener("click", () => togglePanel(routeToggle, routePanel, routePanel.hidden));
+legendToggle.addEventListener("click", () => {
+    togglePanel(legendToggle, legendPanel, legendPanel.hidden);
+    try {
+        localStorage.setItem(legendPreference, legendPanel.hidden ? "hidden" : "shown");
+    } catch {
+        // The legend still works when the browser blocks storage.
+    }
+});
+document.querySelector("#about-open").addEventListener("click", () => aboutDialog.showModal());
+aboutDialog.addEventListener("click", event => {
+    if (event.target === aboutDialog) aboutDialog.close();
+});
 for (const control of filters) {
     control.addEventListener("change", () => {
         filter = control.value;
@@ -393,6 +446,7 @@ for (const [index, tab] of tabs.entries()) {
         tabs[next].focus();
     });
 }
+togglePanel(legendToggle, legendPanel, storedLegend());
 initMap();
 document.querySelector("#view-cities").append(statisticsRoot);
 statistics.show("cities");

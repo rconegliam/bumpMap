@@ -1,18 +1,38 @@
 package com.rconegliam.bumpmap.report
 
 import com.google.gson.annotations.SerializedName
+import java.text.Normalizer
 import java.text.NumberFormat
+import java.util.Locale
 
 internal data class MunicipalReport(
     val city: ReportCity,
+    /** Only the cities of the report's state. */
     val cities: List<ReportCity>,
+    /** Absent on servers that still list every city at once. */
+    val states: List<ReportCity>? = null,
     val summary: MunicipalSummary,
     val segments: List<RankedSegment>,
     val streets: List<RankedStreet>,
     val bounds: List<Double>? = null,
 )
 
-internal data class ReportCity(val id: String, val name: String)
+internal data class ReportCity(
+    val id: String,
+    val name: String,
+    @SerializedName("state_id") val stateId: String? = null,
+)
+
+private val accents = Regex("\\p{Mn}+")
+
+private fun String.searchable() =
+    Normalizer.normalize(this, Normalizer.Form.NFD).replace(accents, "").lowercase(Locale.ROOT)
+
+/** Matches part of the name, ignoring accents and capitals. */
+internal fun List<ReportCity>.matching(query: String): List<ReportCity> {
+    val wanted = query.trim().searchable()
+    return if (wanted.isEmpty()) this else filter { wanted in it.name.searchable() }
+}
 
 internal data class MunicipalSummary(
     val km: Double,

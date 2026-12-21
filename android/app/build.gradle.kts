@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.rconegliam.bumpmap"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.rconegliam.bumpmap"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 23
-        versionName = "0.2.21"
+        targetSdk = 36
+        versionCode = 25
+        versionName = "0.2.23"
         resourceConfigurations += listOf("en", "pt-rBR")
         val apiBaseUrl = providers.gradleProperty("bumpmap.apiBaseUrl")
             .getOrElse("https://bumpmap.coneglis.com")

@@ -13,10 +13,12 @@ V6 once per database; its transaction and ID-based upserts allow safe replay.
 V19 only adds the nullable OSM `ref` column. It **does not** build, fetch or
 import the national dataset during API startup. Deploy the API through V19,
 then run the geography job explicitly, with direct access to the same
-private PostGIS database. The job does not deploy or update the routing graph.
+private PostGIS database. Deploy V20 **before** the import: with nationwide
+IBGE outlines, statistics are too slow without the pieces it adds. The job does not deploy or update the routing graph.
 
 - **Roads:** the [OSM France Brazil extract](https://download.openstreetmap.fr/extracts/south-america/)
-  (sequence 7409842, `2026-12-11T00:48:34Z`). Whole ways use their OSM IDs,
+  (release `br-20261221-ibge2025`: sequence 7424028, `2026-12-21T01:28:32Z`;
+  the earlier `br-20261211-ibge2025` used sequence 7409842). Whole ways use their OSM IDs,
   including unnamed `track`, `unclassified`, `residential` and `service`
   roads when their access tags allow motor traffic. The builder honors the
   most specific access tag (`motorcar`, `motor_vehicle`, `vehicle`, `access`),
@@ -60,7 +62,7 @@ the newer file under the old release ID.
 ```sh
 repo="$PWD"
 cache="$HOME/bumpmap-geography-national"
-release=br-20261211-ibge2025
+release=br-20261221-ibge2025
 mkdir -p "$cache"
 python3 -m venv "$cache/venv"
 "$cache/venv/bin/pip" install -r backend/geography/requirements-national.txt
@@ -73,16 +75,25 @@ for kind in Pais UF Municipios; do
 done
 "$cache/venv/bin/python" backend/geography/build_national_snapshot.py \
   --release "$release" --output-dir "$cache/$release" \
-  --sha256-file "$repo/backend/geography/national-2025-source-sha256.txt" \
-  --osm-pbf "$cache/brazil.osm.pbf" --osm-md5 1e50f0a13a3f9a4d31392d6887632052 \
+  --sha256-file "$repo/backend/geography/br-20261221-source-sha256.txt" \
+  --osm-pbf "$cache/brazil.osm.pbf" --osm-md5 c3641b86d82cd9f5d81234d91d2e1628 \
   --ibge-dir "$cache"
 ```
 
 The builder requires a new output directory and verified SHA-256 inputs.
 It writes the OSM replication metadata, input and gzip digests, byte and row
 counts, and filter counts in `manifest.json`. Keep this directory together.
-Compare it with the [reference manifest](../backend/geography/national-2025-release.json)
-for this release (built with Python 3.10.12).
+Compare it with the [reference manifest](../backend/geography/br-20261221-release.json)
+for this release. The [earlier release](../backend/geography/national-2025-release.json)
+was built with Python 3.10.12 from the extract in `national-2025-source-sha256.txt`.
+
+The road pass looks up every way's points in a disk-backed node index. With
+less than about 6 GiB of free memory, it rereads that index from disk and can
+take hours. Filtering the extract first gives the same rows: `osmium
+tags-filter brazil.osm.pbf w/highway` keeps only the ways the builder can
+select and their points (2.37 GB to 0.91 GB in 70 s on the Unraid server), and
+`osmium add-locations-to-ways --ignore-missing-nodes` then stores the
+coordinates in the ways. Record the checksums of the original extract.
 For a new release, use a new name and lock its inputs in a new checksum file.
 [Geofabrik's dated Brazil extracts](https://download.geofabrik.de/south-america/brazil.html)
 are an alternative, not interchangeable under the same release name or digest.
@@ -92,7 +103,7 @@ are an alternative, not interchangeable under the same release name or digest.
 1. Before applying to a shared system, restore a backup to a disposable
    PostGIS database and test the job there. Record the before/after row counts,
    size/volume headroom (including WAL), upload latency and replica lag.
-2. Back up the target, confirm its deployed schema is at least V19, and place
+2. Back up the target, confirm its deployed schema is at least V20, and place
    the release directory and scripts on an authorized worker with a **direct**
    database connection. Use the environment's `PGHOST`, `PGPORT`,
    `PGDATABASE`, `PGUSER` and secure password/TLS configuration as applicable;
@@ -139,7 +150,23 @@ samples. Verify point lookups and uploads in a mix of urban and rural areas
 across the five regions, and confirm that pre-existing sample IDs still
 match their original ways.
 
-### Measured footprint
+### Measured footprint (Unraid, release `br-20261221-ibge2025`)
+
+Measured on a copy of the production database (V20, 18,663 observations) on
+the Unraid server while other jobs were running, PostgreSQL 17.5 / PostGIS 3.5:
+
+| Step | Time |
+| --- | ---: |
+| V20 migration at API start | 5.8 s |
+| Boundaries: 5,599 areas, split into 187,554 indexed pieces | 4 min |
+| Roads: 6,860,482 rows, 6,286,262 new ways, 54,496 refs | 18 min |
+| Rematch: 18,663 observations, 279 newly matched | 13 s |
+
+Public statistics stayed under 0.8 s afterwards. Without V20, with the same
+data, country and street statistics timed out after 10 s and the others took
+6–10 s. A 500-segment upload took 2.6 s, 0.26 s more than without V20.
+
+### Measured footprint (first release)
 
 The locked France PBF is 2,360,038,515 bytes; the three IBGE ZIPs total
 258,536,207 bytes. The France download took 1m42s on the build VM. The

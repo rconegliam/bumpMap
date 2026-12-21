@@ -57,6 +57,20 @@ REMATCH = """
 """
 
 
+RELOCATE = """
+    INSERT INTO observation_places
+    SELECT observation.id, place.* FROM road_observations observation
+    CROSS JOIN LATERAL bumpmap_locate_observation(observation.geometry) place
+    WHERE observation.id = ANY(%s)
+    ON CONFLICT (observation_id) DO UPDATE
+    SET country_id = EXCLUDED.country_id, state_id = EXCLUDED.state_id,
+        city_id = EXCLUDED.city_id, street_id = EXCLUDED.street_id
+    WHERE (observation_places.country_id, observation_places.state_id,
+           observation_places.city_id, observation_places.street_id)
+       IS DISTINCT FROM (EXCLUDED.country_id, EXCLUDED.state_id, EXCLUDED.city_id, EXCLUDED.street_id)
+"""
+
+
 def verified_release(directory):
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     if manifest["format"] != FORMAT_VERSION:
@@ -78,6 +92,8 @@ def load_batches(connection, path, expected_rows, batch_size, table, insert, aft
                 with connection.cursor().copy(f"COPY {table} FROM STDIN") as copy:
                     for row in batch:
                         copy.write_row(row)
+                # Without statistics, every batch may scan the whole target table.
+                connection.execute(f"ANALYZE {table}")
                 changed += connection.execute(insert).rowcount
                 if after:
                     enriched += connection.execute(after).rowcount
@@ -104,13 +120,14 @@ def load_snapshot(connection, directory, manifest, road_batch_size):
         ) ON COMMIT DELETE ROWS
     """)
     csv.field_size_limit(64 * 1024 * 1024)
-    for filename, batch_size, table, insert, after in (
-        (ADMIN_FILE, 32, "national_admin_batch", ADMIN_INSERT, None),
-        (WAYS_FILE, road_batch_size, "national_way_batch", WAY_INSERT, WAY_REF_UPDATE),
-    ):
-        load_batches(connection, directory / filename, manifest["files"][filename]["rows"],
-                     batch_size, table, insert, after)
+    rows = {name: manifest["files"][name]["rows"] for name in (ADMIN_FILE, WAYS_FILE)}
+    load_batches(connection, directory / ADMIN_FILE, rows[ADMIN_FILE], 32, "national_admin_batch", ADMIN_INSERT)
+    # Indexes grown one batch at a time are several times slower to search.
+    connection.execute("REINDEX TABLE CONCURRENTLY map_admin_area_parts")
     connection.execute("ANALYZE map_admin_areas")
+    connection.execute("ANALYZE map_admin_area_parts")
+    load_batches(connection, directory / WAYS_FILE, rows[WAYS_FILE], road_batch_size,
+                 "national_way_batch", WAY_INSERT, WAY_REF_UPDATE)
     connection.execute("ANALYZE map_street_ways")
 
 
@@ -123,7 +140,7 @@ def rematch(connection, batch_size):
         print("Rematch: no observations", flush=True)
         return
     prev = None
-    scanned = matched = 0
+    scanned = matched = relocated = 0
     while True:
         with connection.transaction():
             if prev is None:
@@ -137,6 +154,7 @@ def rematch(connection, batch_size):
             ids = [row[0] for row in page]
             if not ids:
                 break
+            relocated += connection.execute(RELOCATE, (ids,)).rowcount
             candidates = dict(connection.execute(BATCH_CANDIDATES, (ids,)).fetchall())
             if candidates:
                 # Same order as uploads. A separate READ COMMITTED match statement sees a concurrent hold.
@@ -145,8 +163,8 @@ def rematch(connection, batch_size):
         prev = ids[-1]
         scanned += len(ids)
         if scanned % (batch_size * 100) == 0:
-            print(f"Rematch: scanned {scanned:,}, inserted {matched:,}", flush=True)
-    print(f"Rematch: completed; scanned {scanned:,}, inserted {matched:,}", flush=True)
+            print(f"Rematch: scanned {scanned:,}, inserted {matched:,}, relocated {relocated:,}", flush=True)
+    print(f"Rematch: completed; scanned {scanned:,}, inserted {matched:,}, relocated {relocated:,}", flush=True)
 
 
 def run(phase, directory, road_batch_size, observation_batch_size, lock_timeout):

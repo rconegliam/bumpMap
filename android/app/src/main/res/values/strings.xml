@@ -95,10 +95,18 @@
     <string name="sync_retrying">Upload interrupted. It will retry automatically.</string>
 
 +    <string name="tab_report">Report</string>
+    <string name="map_legend">Legend</string>
+    <string name="map_speed_unit">km/h</string>
     <string name="map_show_legend">Show legend</string>
     <string name="map_hide_legend">Hide legend</string>
     <string name="report_title">Municipal report</string>
     <string name="report_municipality">Municipality · %1$s</string>
+    <string name="report_state">State</string>
+    <string name="report_choose_city">Choose a municipality</string>
+    <string name="report_search_city">Search by name</string>
+    <string name="report_no_city">No municipality with this name.</string>
+    <string name="report_cities_failure">Could not load the municipalities.</string>
+    <string name="report_close">Close</string>
     <string name="report_summary">Summary</string>
     <string name="report_period">Period · All available history</string>
     <string name="report_updated">Last measurement received · %1$s</string>

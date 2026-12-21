@@ -38,8 +38,13 @@ internal fun Route.mapStatisticsRoutes(store: ObservationStore, publicReads: Pub
                 else call.respond(page)
             }
             get("/areas") {
-                if (publicReads != null) publicReads.respond(call, store::statisticsAreas)
-                else call.respond(withContext(Dispatchers.IO) { store.statisticsAreas() })
+                val parent = call.request.queryParameters["parent"]
+                if (parent != null && !adminAreaId.matches(parent)) {
+                    call.respond(HttpStatusCode.BadRequest, ApiError("invalid_statistics_query"))
+                    return@get
+                }
+                if (publicReads != null) publicReads.respond(call) { store.statisticsAreas(parent) }
+                else call.respond(withContext(Dispatchers.IO) { store.statisticsAreas(parent) })
             }
         }
         if (publicReads == null) authenticate("map-read", build = endpoints) else endpoints()

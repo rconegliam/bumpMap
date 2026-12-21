@@ -35,10 +35,14 @@ internal data class MapStatisticsArea(
     @SerialName("parent_id") val parentId: String? = null,
 )
 
-internal fun DataSource.readStatisticsAreas(): List<MapStatisticsArea> = connection.use { connection ->
-    connection.createStatement().use { statement ->
+/** Countries and states, or the direct children of [parent]. There are too many cities to list at once. */
+internal fun DataSource.readStatisticsAreas(parent: String?): List<MapStatisticsArea> = connection.use { connection ->
+    val scope = if (parent == null) "level IN ('country', 'state')" else "parent_id = ?"
+    val sql = "SELECT id, name, level, parent_id FROM map_admin_areas WHERE $scope ORDER BY id COLLATE \"C\""
+    connection.prepareStatement(sql).use { statement ->
         statement.queryTimeout = 8
-        statement.executeQuery("SELECT id, name, level, parent_id FROM map_admin_areas ORDER BY id COLLATE \"C\"").use { rows ->
+        if (parent != null) statement.setString(1, parent)
+        statement.executeQuery().use { rows ->
             buildList {
                 while (rows.next()) add(MapStatisticsArea(
                     rows.getString("id"), rows.getString("name"), rows.getString("level"), rows.getString("parent_id"),
@@ -58,7 +62,6 @@ internal fun DataSource.readMapStatistics(query: MapStatisticsQuery): MapStatist
             if (query.filters.isNotEmpty()) {
                 position = statement.bindScope(position, areaLevel, query.filters)
             }
-            statement.setString(position++, areaLevel.parameter)
             statement.setInt(position++, query.limit)
             statement.setInt(position, query.offset)
             statement.executeQuery().use { rows ->
@@ -147,20 +150,15 @@ private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsIt
 
 private fun statisticsSql(query: MapStatisticsQuery): String {
     val matchStreets = query.level == MapStatisticsLevel.STREET
-    val streetName = if (matchStreets) "street.name" else "NULL::text"
-    val streetMatch = if (matchStreets) STREET_MATCH else ""
+    val streetName = if (matchStreets) "btrim(street.name)" else "NULL::text"
+    val streetJoin = if (matchStreets) "JOIN map_street_ways street ON street.id = place.street_id" else ""
     val streetGeometry = if (matchStreets) "street.geom AS street_geom," else ""
     val streetExtent = if (matchStreets) ", ST_Extent(street_geom) AS extent" else ""
     val extent = if (matchStreets) "page.extent" else "area.geom"
     val scoped = query.filters.isNotEmpty()
     val areaLevel = if (matchStreets) MapStatisticsLevel.CITY else query.level
-    val scopedAreas = if (scoped) """
-        scoped_areas AS MATERIALIZED (
-            SELECT area.id, area.geom FROM ${scopeSql(areaLevel, query.filters)}
-        ),
-    """.trimIndent() else ""
-    val scopeJoin = if (scoped) "JOIN scoped_areas scope ON scope.id = area.id" else ""
-    val bounds = if (scoped) "AND observation.geometry && (SELECT ST_Extent(geom)::geometry FROM scoped_areas)" else ""
+    val areaId = "place.${areaLevel.parameter}_id"
+    val scope = if (scoped) "AND $areaId IN (SELECT area.id FROM ${scopeSql(areaLevel, query.filters)})" else ""
     val tieBreakers = "area_id COLLATE \"C\", street_name COLLATE \"C\""
     val defaultOrder = "${query.sort.order}, $tieBreakers"
     val order = query.column?.let { "${it.expression} ${query.direction} NULLS LAST, $tieBreakers" } ?: defaultOrder
@@ -170,8 +168,8 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
         ", COALESCE(street_name, named.name) COLLATE \"und-x-icu\" AS place_name"
     } else ""
     return """
-        WITH $scopedAreas matched AS (
-            SELECT area.id AS area_id, $streetName AS street_name,
+        WITH matched AS (
+            SELECT $areaId AS area_id, $streetName AS street_name,
                    $streetGeometry
                    ST_Length(observation.geometry::geography) AS length_metres,
                    (props.value->>'speed_kmh')::double precision AS speed_kmh,
@@ -179,28 +177,18 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
                    (props.value->>'score')::integer AS score,
                    (props.value->>'potholes')::integer AS potholes,
                    (props.value->>'speed_bumps')::integer AS speed_bumps
-            FROM road_observations observation
+            FROM observation_places place
+            JOIN road_observations observation ON observation.id = place.observation_id
+            $streetJoin
             CROSS JOIN LATERAL (SELECT observation.feature->'properties' AS value) props
-            CROSS JOIN LATERAL (
-                SELECT CASE WHEN ST_GeometryType(observation.geometry) = 'ST_LineString'
-                            THEN ST_LineInterpolatePoint(observation.geometry, 0.5) END AS geom
-            ) midpoint
-            JOIN LATERAL (
-                SELECT area.id, area.geom
-                FROM map_admin_areas area
-                WHERE area.level = ? AND ST_Covers(area.geom, midpoint.geom)
-                ORDER BY area.id COLLATE "C"
-                LIMIT 1
-            ) area ON true
-            $scopeJoin
-            $streetMatch
-            WHERE props.value->>'kind' = 'segment'
+            WHERE $areaId IS NOT NULL
+              AND props.value->>'kind' = 'segment'
               AND props.value->>'recording_id' IS NOT NULL
               AND bumpmap_allows_public_observation(props.value)
               AND props.value->>'potholes' IS NOT NULL
               AND props.value->>'speed_bumps' IS NOT NULL
               AND (props.value->>'roughness' IS NOT NULL OR props.value->>'score' IS NOT NULL)
-              $bounds
+              $scope
         ), grouped AS MATERIALIZED (
             SELECT area_id, street_name, COUNT(*) AS segment_count, SUM(length_metres) / 1000 AS observed_km,
                    AVG(speed_kmh) AS average_speed_kmh,
@@ -225,20 +213,3 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
         ORDER BY $order
     """.trimIndent()
 }
-
-// OFFSET 0 keeps the 25 m geography index scan separate from the broad city intersection.
-private val STREET_MATCH = """
-    JOIN LATERAL (
-        SELECT btrim(nearby.name) AS name, nearby.geom
-        FROM (
-            SELECT way.id, way.name, way.geom
-            FROM map_street_ways way
-            WHERE ST_DWithin(way.geom::geography, midpoint.geom::geography, 25)
-            OFFSET 0
-        ) nearby
-        WHERE btrim(nearby.name) <> ''
-          AND ST_Intersects(nearby.geom, area.geom)
-        ORDER BY ST_Distance(nearby.geom::geography, midpoint.geom::geography), nearby.id COLLATE "C"
-        LIMIT 1
-    ) street ON true
-""".trimIndent()

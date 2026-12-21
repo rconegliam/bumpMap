@@ -6,7 +6,7 @@ import { focusMap, validBounds, validPoint } from "./map-target.js";
 const municipal = {
     "pt-BR": {
         monitoring: "Monitoramento viário", dashboardIntro: "Acompanhe as medições e priorize vistorias nos trechos com maior pontuação de penalidade.",
-        city: "Município", openReport: "Relatório para PDF", backDashboard: "Voltar ao painel",
+        state: "Estado", city: "Município", chooseCity: "Escolha um município", openReport: "Relatório para PDF", backDashboard: "Voltar ao painel",
         printReport: "Imprimir / salvar PDF", summary: "Resumo", overview: "Mapa dos trechos medidos",
         topSegments: "Top 50 piores trechos", worstStreets: "Ruas com maior penalidade média",
         method: "As cores das linhas seguem a penalidade: até 25 pontos pela rugosidade do pavimento e 20 por buraco em cada medição. Lombadas aparecem como marcadores e em contagens; nem elas nem a velocidade somam pontos. A quilometragem inclui medições repetidas e serve de base para lombadas por km. A distribuição de qualidade conta trechos observados do OpenStreetMap. Pontuação maior indica prioridade para vistoria, não laudo técnico.",
@@ -20,7 +20,7 @@ const municipal = {
     },
     en: {
         monitoring: "Road monitoring", dashboardIntro: "Review measurements and prioritize inspections on the segments with the highest penalty scores.",
-        city: "Municipality", openReport: "Report for PDF", backDashboard: "Back to dashboard",
+        state: "State", city: "Municipality", chooseCity: "Choose a municipality", openReport: "Report for PDF", backDashboard: "Back to dashboard",
         printReport: "Print / save PDF", summary: "Summary", overview: "Map of measured segments",
         topSegments: "50 worst road segments", worstStreets: "Streets with highest average penalty",
         method: "Line colors reflect the penalty: up to 25 points for pavement roughness and 20 per pothole in each measurement. Speed bumps appear as markers and in counts; neither they nor travel speed add points. Measured distance includes repeat observations and is used to calculate speed bumps per km. The quality breakdown counts observed OpenStreetMap segments. Higher scores suggest inspection priorities and are not an engineering assessment.",
@@ -37,6 +37,7 @@ const municipal = {
 const byId = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const report = location.pathname === "/painel/relatorio";
+const stateControl = byId("municipal-state");
 const cityControl = byId("municipal-city");
 const status = byId("municipal-status");
 const content = byId("municipal-content");
@@ -45,6 +46,7 @@ const qualityKeys = ["good", "fair", "poor", "bad"];
 let language = params.get("lang") === "en" ? "en" : "pt-BR";
 let selected = params.get("city");
 let request;
+let citiesRequest;
 let data;
 let map;
 let popup;
@@ -296,22 +298,51 @@ function initMap() {
     document.head.append(script);
 }
 
-function showStatus(key) {
+function showStatus(key, action = load) {
     status.textContent = key ? t(key) : "";
     if (key === "failure") {
         const retry = element("button", t("retry"));
         retry.type = "button";
-        retry.addEventListener("click", load);
+        retry.addEventListener("click", () => action());
         status.append(" ", retry);
     }
 }
 
+function cityOptions(cities) {
+    return cities.map(city => new Option(city.name, city.id));
+}
+
+// Lists the chosen state's cities without replacing the report on screen.
+async function loadCities() {
+    citiesRequest?.abort();
+    const active = citiesRequest = new AbortController();
+    const state = stateControl.value;
+    cityControl.disabled = true;
+    if (!content.hidden) showStatus();
+    try {
+        const query = new URLSearchParams({ parent: state });
+        const response = await fetch("/v1/public/map/statistics/areas?" + query, { signal: active.signal });
+        if (!response.ok) throw new Error(String(response.status));
+        const names = new Intl.Collator(language);
+        const cities = (await response.json()).sort((a, b) => names.compare(a.name, b.name));
+        if (active.signal.aborted) return;
+        const placeholder = Object.assign(new Option(t("chooseCity"), ""), { disabled: true });
+        placeholder.dataset.text = "chooseCity";
+        cityControl.replaceChildren(placeholder, ...cityOptions(cities));
+        cityControl.value = cities.some(city => city.id === selected) ? selected : "";
+        cityControl.disabled = false;
+    } catch {
+        if (!active.signal.aborted) showStatus("failure", loadCities);
+    }
+}
+
 async function load() {
+    citiesRequest?.abort();
     request?.abort();
     const active = request = new AbortController();
     mapTarget = undefined;
     byId("municipal-city-map").hidden = true;
-    cityControl.disabled = true;
+    stateControl.disabled = cityControl.disabled = true;
     content.hidden = byId("municipal-print").hidden = byId("municipal-report").hidden = true;
     showStatus("loading");
     try {
@@ -321,7 +352,9 @@ async function load() {
         if (active.signal.aborted) return;
         data = result;
         selected = data.city.id;
-        cityControl.replaceChildren(...data.cities.map(city => new Option(city.name, city.id)));
+        stateControl.replaceChildren(...cityOptions(data.states));
+        stateControl.value = data.city.state_id;
+        cityControl.replaceChildren(...cityOptions(data.cities));
         cityControl.value = selected;
         content.hidden = false;
         byId("municipal-print").hidden = !report;
@@ -336,12 +369,16 @@ async function load() {
             showStatus("failure");
         }
     } finally {
-        if (!active.signal.aborted) cityControl.disabled = !cityControl.options.length;
+        if (!active.signal.aborted) {
+            stateControl.disabled = !stateControl.options.length;
+            cityControl.disabled = !cityControl.options.length;
+        }
     }
 }
 
 document.body.classList.toggle("report", report);
 byId("report-meta").hidden = byId("municipal-back").hidden = !report;
+stateControl.addEventListener("change", loadCities);
 cityControl.addEventListener("change", () => {
     selected = cityControl.value;
     history.replaceState(null, "", url(location.pathname));

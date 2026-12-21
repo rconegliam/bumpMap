@@ -100,14 +100,18 @@ When combined, areas must belong to the same hierarchy. Invalid, unknown,
 incompatible or duplicate filters return `400 invalid_statistics_query`.
 Valid areas without matching measurements return an empty list. Filters apply
 before sorting, calculating `total`, and pagination.
-`GET /v1/public/map/statistics/areas` lists supported areas as
+`GET /v1/public/map/statistics/areas` lists countries and states as
 `{id, name, level, parent_id}` entries (root countries have no parent).
+Add `parent=BR-SP` to list the areas directly inside one, such as the cities
+of a state. Cities are never all listed at once: Brazil has 5,571.
 The authenticated `/v1/map/statistics` and `/v1/map/statistics/areas` use the
 same contract.
 
 Statistics include qualifying recorded passages. The area is assigned by
 the midpoint of each measured segment. A street must have an OpenStreetMap
 name and match within 25 metres of that midpoint within the segment's city.
+These places are found once, when a segment arrives, and stored in
+`observation_places`; the geography job's rematch refreshes them after an import.
 Ways with the same name in a city are grouped together. Repeated passages
 add to the distance and obstacle totals, and small samples can appear in
 rankings. Only places with qualifying data appear.
@@ -191,8 +195,8 @@ outside that retention job.
 The public municipal dashboard is at `/painel`; its print-ready report is at
 `/painel/relatorio` (choose **Print / save PDF** in the browser). Both pages
 accept an optional `city` geography ID and `lang=en`. The public
-`/v1/public/map/municipal` API defaults to Barueri and returns the city
-selector options, summary, ranked tables and city-assigned map features.
+`/v1/public/map/municipal` API defaults to Barueri and returns the states,
+the cities of the selected city's state, summary, ranked tables and city-assigned map features.
 Distance includes repeat measurements; trip counts deduplicate recording IDs.
 Rankings use the public map's scoring rules and the full history of observations
 assigned to the city. A measured line is assigned by its midpoint. A line that

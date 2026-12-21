@@ -9,7 +9,7 @@ internal class ObservationStore(private val database: DataSource) {
 
     fun mapStatistics(query: MapStatisticsQuery): MapStatisticsPage? = database.readMapStatistics(query)
 
-    fun statisticsAreas(): List<MapStatisticsArea> = database.readStatisticsAreas()
+    fun statisticsAreas(parent: String?): List<MapStatisticsArea> = database.readStatisticsAreas(parent)
 
     fun publicMap(box: BoundingBox, after: UUID?): MapObservationPage = database.readPublicMap(box, after)
 

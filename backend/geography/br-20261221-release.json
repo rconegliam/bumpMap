@@ -1,0 +1,44 @@
+{
+  "files": {
+    "admin-areas.csv.gz": {
+      "bytes": 334898390,
+      "rows": 5599,
+      "sha256": "a0854156123f275b2bdc0711468d7d1913b3884fcbadda129e56236415580710"
+    },
+    "street-ways.csv.gz": {
+      "bytes": 930506737,
+      "incomplete": 25,
+      "invalid": 1,
+      "replication": {
+        "base_url": "http://download.openstreetmap.fr/replication/./south-america/brazil/minute",
+        "sequence_number": "7424028",
+        "timestamp": "2026-12-21T01:28:32Z"
+      },
+      "road_refs": 288167,
+      "rows": 6860482,
+      "sha256": "2e5d5183bfd514eeec4eaeadebfc2aa2056ddeec451d8c96c89bd65f0f81e382",
+      "unnamed": 4077071
+    }
+  },
+  "format": 1,
+  "ibge_year": 2025,
+  "release": "br-20261221-ibge2025",
+  "sources": {
+    "BR_Municipios_2025.zip": {
+      "bytes": 237062431,
+      "sha256": "840bbe6f73726ef9d1460ce49fdfe01a278935c41180d3c893e25ca21db083bd"
+    },
+    "BR_Pais_2025.zip": {
+      "bytes": 6659594,
+      "sha256": "2dba5243c9aac0c6707b8e2e15691de61e5de0e065472f17420c5594f1d896c6"
+    },
+    "BR_UF_2025.zip": {
+      "bytes": 14814182,
+      "sha256": "cdbbf05f79153802cbfa74d0c29814cd76a9c0b925aea910c9f04dffc28e6167"
+    },
+    "brazil.osm.pbf": {
+      "bytes": 2367412851,
+      "sha256": "06a4a5f9025255c15f5cea3cf9cab78bc374a54615e5a0aaaed68f26e166f9db"
+    }
+  }
+}

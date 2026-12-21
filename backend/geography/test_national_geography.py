@@ -129,6 +129,7 @@ class NationalImportTest(unittest.TestCase):
         with self.connection.transaction():
             for version in (1, 5, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19):
                 self.connection.execute(next(MIGRATIONS.glob(f"V{version}__*.sql")).read_text())
+            self.connection.execute((MIGRATIONS.parent / "observation-places.sql").read_text())
 
     def observation(self, lon, lat, trip=None, speed=50):
         obs = uuid4()
@@ -174,6 +175,16 @@ class NationalImportTest(unittest.TestCase):
         self.assertFalse(self.connection.execute(
             "SELECT 1 FROM public_map_samples WHERE observation_id = ANY(%s)", (withheld,)
         ).fetchall())
+        # Measurements received before the import get their city and street too.
+        named_streets = {1: "osm-way-9700000002", 2: "osm-way-9700000003"}
+        self.assertEqual(
+            [(None, state, f"{state}-{code}", named_streets.get(index))
+             for index, (state, _, code, _, _, _) in enumerate(REGIONS)],
+            [self.connection.execute("""
+                SELECT country_id, state_id, city_id, street_id
+                FROM observation_places WHERE observation_id = %s
+            """, (observation,)).fetchone() for observation in unmatched],
+        )
         self.assertEqual(("Preserved name", linestring(REGIONS[3][4], REGIONS[3][5] + .005).replace(", ", ",")),
                          self.connection.execute("""
             SELECT name, ST_AsText(geom) FROM map_street_ways WHERE id = 'osm-way-9700000004'
@@ -186,6 +197,10 @@ class NationalImportTest(unittest.TestCase):
                 SELECT id, parent_id FROM map_admin_areas
                 WHERE level = 'city' AND ST_Covers(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326))
             """, (lon, lat)).fetchone())
+        self.assertFalse(self.connection.execute("""
+            SELECT area.id FROM map_admin_areas area LEFT JOIN map_admin_area_parts part ON part.area_id = area.id
+            GROUP BY area.id HAVING ABS(ST_Area(area.geom) - COALESCE(SUM(ST_Area(part.geom)), 0)) > 1e-12
+        """).fetchall())
 
 
 if __name__ == "__main__":

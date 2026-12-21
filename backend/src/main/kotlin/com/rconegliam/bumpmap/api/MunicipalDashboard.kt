@@ -43,7 +43,7 @@ internal fun DataSource.readMunicipalDashboard(city: String): JsonElement? =
 
 private val municipalSql = """
     WITH city AS MATERIALIZED (
-        SELECT id, name, geom FROM map_admin_areas WHERE level = 'city' AND id = ?
+        SELECT id, name, parent_id, geom FROM map_admin_areas WHERE level = 'city' AND id = ?
     ), measurements AS MATERIALIZED (
         SELECT observation.id, observation.geometry, observation.received_at,
                observation.feature->'properties'->>'recording_id' AS recording_id,
@@ -132,9 +132,13 @@ private val municipalSql = """
         WHERE ST_DWithin(road_point::geography, city_point::geography, 5)
     )
     SELECT jsonb_build_object(
-        'city', jsonb_build_object('id', city.id, 'name', city.name),
+        'city', jsonb_build_object('id', city.id, 'name', city.name, 'state_id', city.parent_id),
+        -- Cities of the same state only; clients list other states through /statistics/areas.
         'cities', (SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY name, id)
-                   FROM map_admin_areas WHERE level = 'city'),
+                   FROM map_admin_areas area
+                   WHERE level = 'city' AND area.parent_id IS NOT DISTINCT FROM city.parent_id),
+        'states', (SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY name, id)
+                   FROM map_admin_areas WHERE level = 'state'),
         'bounds', jsonb_build_array(ST_XMin(city.geom), ST_YMin(city.geom), ST_XMax(city.geom), ST_YMax(city.geom)),
         'summary', jsonb_build_object(
             'km', COALESCE((SELECT SUM(ST_Length(geometry::geography)) / 1000 FROM measurements WHERE segment), 0),

@@ -19,6 +19,7 @@ const messages = {
         place: "Local", rank: "Posição", level: "Agrupar por", sort: "Ordenar por",
         street: "Rua", city: "Cidade", state: "Estado", country: "País",
         allCountries: "Todos os países", allStates: "Todos os estados", allCities: "Todas as cidades",
+        chooseState: "Escolha um estado",
         loadingAreas: "Carregando filtros geográficos…",
         areaError: "Não foi possível carregar os filtros geográficos. Use Atualizar para tentar novamente.",
         best: "Melhores (menor penalidade média)", worst: "Piores (maior penalidade média)",
@@ -41,6 +42,7 @@ const messages = {
         place: "Place", rank: "Rank", level: "Group by", sort: "Sort by",
         street: "Street", city: "City", state: "State", country: "Country",
         allCountries: "All countries", allStates: "All states", allCities: "All cities",
+        chooseState: "Choose a state",
         loadingAreas: "Loading geographic filters…",
         areaError: "Could not load geographic filters. Use Refresh to try again.",
         best: "Best (lowest average penalty)", worst: "Worst (highest average penalty)",
@@ -124,6 +126,8 @@ export function createStatistics(root, { onSelectPlace } = {}) {
     let preset = "best";
     let columnSort;
     let areas;
+    // There are thousands of cities, so each state's list is loaded when first needed.
+    const loadedStates = new Set();
     let areasPending = false;
     let areasFailed = false;
     const t = key => messages[language][key];
@@ -140,8 +144,7 @@ export function createStatistics(root, { onSelectPlace } = {}) {
             const options = [...(areas?.values() ?? [])].filter(area => {
                 if (area.level !== key) return false;
                 if (key === "state") return !country || area.parent_id === country;
-                if (key === "city") return region ? area.parent_id === region :
-                    !country || areas.get(area.parent_id)?.parent_id === country;
+                if (key === "city") return area.parent_id === region;
                 return true;
             }).sort((a, b) => names.compare(a.name, b.name) || a.id.localeCompare(b.id));
             function option(text, value) {
@@ -150,19 +153,27 @@ export function createStatistics(root, { onSelectPlace } = {}) {
                 node.textContent = text;
                 return node;
             }
-            input.replaceChildren(option(t(allAreas[key]), ""), ...options.map(area => option(area.name, area.id)));
+            const placeholder = key === "city" && !region ? "chooseState" : allAreas[key];
+            input.replaceChildren(option(t(placeholder), ""), ...options.map(area => option(area.name, area.id)));
             if (options.some(area => area.id === previous)) input.value = previous;
-            input.disabled = !areas;
+            input.disabled = !areas || (key === "city" && !loadedStates.has(region));
         }
     }
 
     async function loadAreas() {
-        if (areas || areasPending || !visibleAreas().length) return;
+        const geography = visibleAreas();
+        if (areasPending || !geography.length) return;
+        const region = areas && geography.includes("city") ? areaSelects.state.value : "";
+        if (areas && (!region || loadedStates.has(region))) {
+            areasFailed = false;
+            return;
+        }
         areasPending = true;
         areasFailed = false;
         render();
         try {
-            const response = await fetch("/v1/public/map/statistics/areas", {
+            const query = region ? "?" + new URLSearchParams({ parent: region }) : "";
+            const response = await fetch("/v1/public/map/statistics/areas" + query, {
                 headers: { Accept: "application/json" },
                 cache: "no-store",
                 credentials: "omit",
@@ -174,7 +185,8 @@ export function createStatistics(root, { onSelectPlace } = {}) {
                 typeof area.name === "string" && areaLevels.includes(area.level))) {
                 throw new Error("invalid areas");
             }
-            areas = new Map(data.map(area => [area.id, area]));
+            areas = new Map([...(areas ?? []), ...data.map(area => [area.id, area])]);
+            if (region) loadedStates.add(region);
             renderAreaOptions();
         } catch {
             areasFailed = true;
@@ -182,6 +194,8 @@ export function createStatistics(root, { onSelectPlace } = {}) {
             areasPending = false;
             render();
         }
+        // The state may have changed while its list, or the previous one, was loading.
+        if (!areasFailed) await loadAreas();
     }
 
     function renderTable(number) {

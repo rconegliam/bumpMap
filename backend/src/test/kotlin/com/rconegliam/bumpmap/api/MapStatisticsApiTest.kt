@@ -230,8 +230,20 @@ class MapStatisticsApiTest {
             application { statisticsApi(database) }
             val areas = client.get("/v1/public/map/statistics/areas")
             assertEquals(HttpStatusCode.OK, areas.status)
-            assertTrue(MapStatisticsArea("YT-01-A", "Delta", "city", "YT-01") in
-                Json.decodeFromString<List<MapStatisticsArea>>(areas.bodyAsText()))
+            assertEquals(
+                listOf("XT", "XT-01", "YT", "YT-01"),
+                Json.decodeFromString<List<MapStatisticsArea>>(areas.bodyAsText()).map { it.id },
+            )
+            assertEquals(
+                listOf(MapStatisticsArea("YT-01-A", "Delta", "city", "YT-01")),
+                Json.decodeFromString<List<MapStatisticsArea>>(
+                    client.get("/v1/public/map/statistics/areas?parent=YT-01").bodyAsText(),
+                ),
+            )
+            assertEquals("[]", client.get("/v1/public/map/statistics/areas?parent=ZZ").bodyAsText())
+            assertEquals(
+                HttpStatusCode.BadRequest, client.get("/v1/public/map/statistics/areas?parent=%25").status,
+            )
             val all = client.statistics("level=street")
             assertEquals(setOf("Alpha", "Beta", "Delta"), all.items.map { it.city }.toSet())
             val state = client.statistics("level=street&country=XT&state=XT-01&sort=worst&limit=1")
@@ -278,6 +290,11 @@ class MapStatisticsApiTest {
             assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
             val body = response.bodyAsText()
             val dashboard = Json.parseToJsonElement(body).jsonObject
+            assertEquals("XT-01", dashboard.getValue("city").jsonObject.getValue("state_id").jsonPrimitive.content)
+            assertEquals(listOf("XT-01"), dashboard.getValue("states").jsonArray
+                .map { it.jsonObject.getValue("id").jsonPrimitive.content })
+            assertEquals(listOf("XT-01-A", "XT-01-B", "XT-01-D", "XT-01-C"), dashboard.getValue("cities").jsonArray
+                .map { it.jsonObject.getValue("id").jsonPrimitive.content })
             val summary = dashboard.getValue("summary").jsonObject
             assertEquals(5 * MEASURED_KM, summary.getValue("km").jsonPrimitive.double, 0.00001)
             assertEquals(2L, summary.getValue("passages").jsonPrimitive.long)
@@ -508,6 +525,10 @@ class MapStatisticsApiTest {
                 geom geometry(MultiPolygon, 4326) NOT NULL
             );
             CREATE INDEX ON map_admin_areas USING GIST (geom);
+            CREATE TABLE map_admin_area_parts (LIKE public.map_admin_area_parts INCLUDING ALL);
+            CREATE TRIGGER split_admin_area
+            AFTER INSERT OR UPDATE OF level, geom ON map_admin_areas
+            FOR EACH ROW EXECUTE FUNCTION bumpmap_split_admin_area();
             CREATE TABLE map_street_ways (
                 id text PRIMARY KEY,
                 name text NOT NULL,
@@ -537,6 +558,11 @@ class MapStatisticsApiTest {
             AFTER INSERT ON road_observations
             REFERENCING NEW TABLE AS inserted_observations
             FOR EACH STATEMENT EXECUTE FUNCTION bumpmap_match_inserted_observations();
+            CREATE TABLE observation_places (LIKE public.observation_places INCLUDING ALL);
+            CREATE TRIGGER locate_inserted_observations
+            AFTER INSERT ON road_observations
+            REFERENCING NEW TABLE AS inserted_observations
+            FOR EACH STATEMENT EXECUTE FUNCTION bumpmap_locate_inserted_observations();
             CREATE TRIGGER refresh_public_map_after_insert
             AFTER INSERT ON public_map_samples
             REFERENCING NEW TABLE AS changed_samples

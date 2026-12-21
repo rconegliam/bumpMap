@@ -16,11 +16,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,16 +61,15 @@ internal fun MunicipalReportScreen(
     modifier: Modifier = Modifier,
 ) {
     var retry by remember { mutableStateOf(0) }
-    var cities by remember { mutableStateOf(emptyList<ReportCity>()) }
-    var defaultCity by remember { mutableStateOf<ReportCity?>(null) }
+    var catalog by remember { mutableStateOf<MunicipalReport?>(null) }
+    var chosenCity by remember { mutableStateOf<ReportCity?>(null) }
     var report by remember(selectedCity, retry) { mutableStateOf<MunicipalReport?>(null) }
     var failed by remember(selectedCity, retry) { mutableStateOf(false) }
     var showStreets by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selectedCity, retry) {
         try {
             val loaded = withContext(Dispatchers.IO) { PilotMapApi.readMunicipalReport(selectedCity) }
-            cities = loaded.cities
-            if (selectedCity == null) defaultCity = loaded.city
+            catalog = loaded
             report = loaded
         } catch (_: IOException) {
             failed = true
@@ -101,7 +97,8 @@ internal fun MunicipalReportScreen(
         localizedDate.withLocale(locale).withZone(municipalTimeZone)
     }
     val loaded = report
-    val city = loaded?.city ?: cities.firstOrNull { it.id == selectedCity } ?: defaultCity
+    val places = loaded ?: catalog
+    val city = loaded?.city ?: chosenCity?.takeIf { it.id == selectedCity } ?: catalog?.city
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -110,7 +107,12 @@ internal fun MunicipalReportScreen(
     ) {
         item {
             ReportHeading(stringResource(R.string.report_title))
-            if (city != null) CityPicker(city, cities, onCitySelected)
+            if (city != null && places != null) {
+                CityPicker(city, places) {
+                    chosenCity = it
+                    onCitySelected(it.id)
+                }
+            }
             OpenOnMap(MapTarget.bounds(loaded?.bounds, 12.0), onOpenOnMap)
         }
         if (loaded == null) {
@@ -202,27 +204,6 @@ private fun OpenOnMap(target: MapTarget?, onOpenOnMap: (MapTarget) -> Unit) {
 @Composable
 private fun ReportHeading(text: String) {
     Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-}
-
-@Composable
-private fun CityPicker(city: ReportCity, cities: List<ReportCity>, onCitySelected: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = cities.size > 1) {
-            Text(stringResource(R.string.report_municipality, city.name))
-        }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            cities.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.name) },
-                    onClick = {
-                        expanded = false
-                        if (option.id != city.id) onCitySelected(option.id)
-                    },
-                )
-            }
-        }
-    }
 }
 
 @Composable

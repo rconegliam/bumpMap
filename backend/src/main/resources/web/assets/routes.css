@@ -1,33 +1,40 @@
-.route-planner {
-    border-top: 1px solid var(--edge);
-    margin-top: 1.25rem;
-    padding-top: 1rem;
-}
-
 .route-planner h3 { font-size: 1rem; }
 
 .route-planner-help,
 .route-planner-privacy,
 .route-planner-credit {
     color: var(--subtle);
-    font-size: .8rem;
-    margin-block: .35rem .75rem;
+    font-size: .75rem;
+    line-height: 1.4;
+    margin-block: .2rem .4rem;
 }
 
 .route-planner form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
-    gap: .35rem;
+    gap: .2rem;
 }
-.route-planner label:not(:first-child) { margin-block-start: .35rem; }
+.route-planner label { font-size: .82rem; font-weight: 600; }
+.route-planner label:not(:first-child) { margin-block-start: .25rem; }
+.route-planner-badge {
+    display: inline-grid;
+    place-items: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 50%;
+    background: #5033a3;
+    color: white;
+    font-size: .7rem;
+}
+.route-planner-point { display: flex; gap: .35rem; }
 
 .route-planner input {
     border: 1px solid #849e90;
     border-radius: .4rem;
+    flex: 1;
+    font-size: .88rem;
     min-width: 0;
-    padding: .42rem .55rem;
-    width: 100%;
+    padding: .38rem .55rem;
 }
 
 .route-planner input[aria-invalid="true"] { border-color: #9a241f; }
@@ -40,6 +47,9 @@
     font-size: .8rem;
     padding: .42rem .55rem;
 }
+
+.route-planner button[data-route-pick] { display: grid; flex: none; place-items: center; width: 2.3rem; padding: 0; }
+.route-planner svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
 .route-planner button[aria-pressed="true"] {
     background: #f1ebfb;
@@ -68,3 +78,11 @@
 .route-planner-status[data-error="true"] { color: #9a241f; }
 .route-planner-credit { margin-block-end: 0; }
 .route-planner-credit a { color: inherit; }
+.route-planner .primary { font-size: .85rem; }
+
+/* On small screens, keep only the point being picked so the map stays reachable. */
+@media (max-width: 52rem) {
+    .route-planner:has([aria-pressed="true"]) :is(.route-planner-help, .route-planner-actions, .route-planner-credit),
+    .route-planner:has([aria-pressed="true"]) .route-planner-point:not(:has([aria-pressed="true"])),
+    .route-planner:has([aria-pressed="true"]) label:not(:has(+ .route-planner-point [aria-pressed="true"])) { display: none; }
+}

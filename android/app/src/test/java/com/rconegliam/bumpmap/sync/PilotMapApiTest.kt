@@ -1,5 +1,6 @@
 package com.rconegliam.bumpmap.sync
 
+import com.rconegliam.bumpmap.report.matching
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +109,27 @@ class PilotMapApiTest {
             assertEquals("< 0.01", lowRate.speedBumpsPerKm(en))
             assertEquals("0", lowRate.copy(speedBumps = 0).speedBumpsPerKm(pt))
             assertEquals("—", lowRate.copy(km = 0.0).speedBumpsPerKm(pt))
+        }
+    }
+
+    @Test
+    fun citiesAreReadOneStateAtATimeAndSearchedWithoutAccents() {
+        val requests = mutableListOf<RecordedRequest>()
+        withStubServer(handler = { request ->
+            requests += request
+            StubResponse(200, """[
+                {"id":"BR-SP-3525904","name":"Jundiaí","level":"city","parent_id":"BR-SP"},
+                {"id":"BR-SP-3550308","name":"São Paulo","level":"city","parent_id":"BR-SP"}
+            ]""")
+        }) { baseUrl ->
+            val cities = PilotMapApi.readCities("BR-SP", baseUrl)
+            assertEquals("/v1/public/map/statistics/areas?parent=BR-SP", requests.single().target)
+            assertNull(requests.single().headers["authorization"])
+            assertEquals(listOf("Jundiaí", "São Paulo"), cities.map { it.name })
+            assertEquals(listOf("São Paulo"), cities.matching(" sao P").map { it.name })
+            assertEquals(listOf("Jundiaí"), cities.matching("JUNDIAI").map { it.name })
+            assertEquals(cities, cities.matching(" "))
+            assertEquals(emptyList<String>(), cities.matching("Campinas").map { it.name })
         }
     }
 

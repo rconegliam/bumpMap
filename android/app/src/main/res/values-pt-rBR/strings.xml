@@ -95,10 +95,18 @@
     <string name="sync_retrying">Envio interrompido. Ele será retomado automaticamente.</string>
 
 +    <string name="tab_report">Relatório</string>
+    <string name="map_legend">Legenda</string>
+    <string name="map_speed_unit">km/h</string>
     <string name="map_show_legend">Mostrar legenda</string>
     <string name="map_hide_legend">Ocultar legenda</string>
     <string name="report_title">Relatório municipal</string>
     <string name="report_municipality">Município · %1$s</string>
+    <string name="report_state">Estado</string>
+    <string name="report_choose_city">Escolha um município</string>
+    <string name="report_search_city">Buscar pelo nome</string>
+    <string name="report_no_city">Nenhum município com esse nome.</string>
+    <string name="report_cities_failure">Não foi possível carregar os municípios.</string>
+    <string name="report_close">Fechar</string>
     <string name="report_summary">Resumo</string>
     <string name="report_period">Período · Todo o histórico disponível</string>
     <string name="report_updated">Última medição recebida · %1$s</string>

@@ -7,87 +7,92 @@
     <meta name="description" content="Consulte a qualidade do pavimento, buracos e lombadas detectados pelo BumpMap.">
     <title>BumpMap — Mapa de qualidade das vias</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
-    <link rel="stylesheet" href="/assets/app.css">
-    <link rel="stylesheet" href="/assets/routes.css">
+    <link rel="stylesheet" href="/assets/app.css?v=2">
+    <link rel="stylesheet" href="/assets/routes.css?v=2">
     <link rel="stylesheet" href="/assets/statistics.css">
     <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-    <script type="module" src="/assets/app.js"></script>
+    <script type="module" src="/assets/app.js?v=2"></script>
     <!-- adsense-script -->
 </head>
-<body>
+<body class="home" data-view="map">
     <header class="top">
-        <div class="wrap top-inner">
+        <div class="home-top">
             <a class="brand" href="/" aria-label="BumpMap"><span class="brand-icon" aria-hidden="true">↗</span>BumpMap</a>
+            <div class="home-nav">
+                <div class="views" role="tablist" data-label="views" aria-label="Consultas">
+                    <button type="button" id="tab-map" role="tab" data-view="map" data-text="tabMap" aria-controls="view-map" aria-selected="true">Mapa</button>
+                    <button type="button" id="tab-cities" role="tab" data-view="cities" data-text="tabCities" aria-controls="view-cities" aria-selected="false" tabindex="-1">Cidades</button>
+                    <button type="button" id="tab-states" role="tab" data-view="states" data-text="tabStates" aria-controls="view-states" aria-selected="false" tabindex="-1">Estados</button>
+                    <button type="button" id="tab-countries" role="tab" data-view="countries" data-text="tabCountries" aria-controls="view-countries" aria-selected="false" tabindex="-1">Países</button>
+                    <button type="button" id="tab-rankings" role="tab" data-view="rankings" data-text="tabRankings" aria-controls="view-rankings" aria-selected="false" tabindex="-1">Rankings</button>
+                </div>
+                <button type="button" id="refresh" class="icon-button" data-label="refresh" aria-label="Atualizar" title="Atualizar">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg>
+                </button>
+            </div>
             <div class="languages" role="group" data-label="language" aria-label="Idioma">
                 <a class="municipal-link" href="/painel" data-text="municipalDashboard">Painel municipal</a>
-                <button type="button" data-language="pt-BR" lang="pt-BR" aria-label="Português (Brasil)" aria-pressed="true">PT-BR</button>
-                <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+                <button type="button" data-language="pt-BR" lang="pt-BR" aria-label="PT, português (Brasil)" aria-pressed="true">PT</button>
+                <button type="button" data-language="en" lang="en" aria-label="EN, English" aria-pressed="false">EN</button>
             </div>
         </div>
     </header>
-    <main class="wrap">
-        <section class="intro" aria-labelledby="title">
-            <h1 id="title" data-text="title">Qualidade das vias</h1>
-            <p class="intro-copy" data-text="intro">Explore os trechos medidos pelo BumpMap e veja onde foram detectados buracos e lombadas.</p>
-        </section>
-        <div class="views-bar">
-            <div class="views" role="tablist" data-label="views" aria-label="Consultas">
-                <button type="button" id="tab-map" role="tab" data-view="map" data-text="tabMap" aria-controls="view-map" aria-selected="true">Mapa</button>
-                <button type="button" id="tab-cities" role="tab" data-view="cities" data-text="tabCities" aria-controls="view-cities" aria-selected="false" tabindex="-1">Cidades</button>
-                <button type="button" id="tab-states" role="tab" data-view="states" data-text="tabStates" aria-controls="view-states" aria-selected="false" tabindex="-1">Estados</button>
-                <button type="button" id="tab-countries" role="tab" data-view="countries" data-text="tabCountries" aria-controls="view-countries" aria-selected="false" tabindex="-1">Países</button>
-                <button type="button" id="tab-rankings" role="tab" data-view="rankings" data-text="tabRankings" aria-controls="view-rankings" aria-selected="false" tabindex="-1">Rankings</button>
-            </div>
-            <button type="button" id="refresh" data-text="refresh">Atualizar</button>
-        </div>
-        <section class="board" id="view-map" role="tabpanel" aria-labelledby="tab-map">
-            <aside class="controls">
-                <fieldset>
-                    <legend data-text="filter">Exibir</legend>
-                    <div class="filters">
+    <main>
+        <h1 class="visually-hidden" data-text="map">Mapa de qualidade das vias</h1>
+        <section class="map-view" id="view-map" role="tabpanel" aria-labelledby="tab-map">
+            <div id="map" role="region" data-label="map" aria-label="Mapa de qualidade das vias"></div>
+            <div class="map-top">
+                <div class="map-tools">
+                    <fieldset class="segmented">
+                        <legend class="visually-hidden" data-text="filter">Exibir</legend>
                         <label><input type="radio" name="layer-filter" value="all" checked><span data-text="all">Todos</span></label>
                         <label><input type="radio" name="layer-filter" value="pothole"><span data-text="potholePlural">Buracos</span></label>
                         <label><input type="radio" name="layer-filter" value="speed_bump"><span data-text="bumpPlural">Lombadas</span></label>
-                    </div>
-                    <label class="toggle"><input id="speeds" type="checkbox"><span data-text="speeds">Mostrar velocidades</span></label>
-                </fieldset>
-                <div class="legend" aria-labelledby="legend">
-                    <h3 id="legend" data-text="legend">Legenda</h3>
-                    <ul>
+                    </fieldset>
+                    <label class="chip"><input id="speeds" type="checkbox" data-label="speeds" aria-label="Mostrar velocidades em km/h"><span aria-hidden="true">km/h</span></label>
+                    <button type="button" class="chip" id="route-toggle" data-text="route" aria-expanded="false" aria-controls="route-panel" disabled>Rota</button>
+                </div>
+                <div class="map-card route-panel" id="route-panel" hidden><div id="route-planner"></div></div>
+                <p id="status" role="status" aria-live="polite" data-state="busy">Carregando o mapa…</p>
+                <noscript><p class="map-notice">Ative o JavaScript para usar o mapa. / Enable JavaScript to use the map.</p></noscript>
+            </div>
+            <div class="map-bottom">
+                <div class="map-card legend" id="legend-panel" role="group" data-label="legend" aria-label="Legenda" hidden>
+                    <ul class="legend-scale">
                         <li><span class="swatch good"></span><span data-text="good">Boa</span></li>
                         <li><span class="swatch fair"></span><span data-text="fair">Regular</span></li>
                         <li><span class="swatch poor"></span><span data-text="poor">Ruim</span></li>
                         <li><span class="swatch bad"></span><span data-text="bad">Péssima</span></li>
+                    </ul>
+                    <ul class="legend-events">
                         <li><span class="dot pothole"></span><span data-text="pothole">Buraco</span></li>
                         <li><span class="dot speed_bump"></span><span data-text="speed_bump">Lombada</span></li>
                     </ul>
                 </div>
-                <div id="route-planner"></div>
-            </aside>
-            <div class="map-panel">
-                <div class="map-bar">
-                    <p id="status" role="status" aria-live="polite">Carregando o mapa…</p>
-                </div>
-                <div id="map" role="region" data-label="map" aria-label="Mapa de qualidade das vias"></div>
+                <button type="button" class="chip" id="legend-toggle" aria-expanded="false" aria-controls="legend-panel">
+                    <span class="legend-key" aria-hidden="true"></span><span data-text="legend">Legenda</span>
+                </button>
             </div>
         </section>
-        <section class="statistics-panel" id="view-cities" role="tabpanel" aria-labelledby="tab-cities" tabindex="0" hidden></section>
-        <section class="statistics-panel" id="view-states" role="tabpanel" aria-labelledby="tab-states" tabindex="0" hidden></section>
-        <section class="statistics-panel" id="view-countries" role="tabpanel" aria-labelledby="tab-countries" tabindex="0" hidden></section>
-        <section class="statistics-panel" id="view-rankings" role="tabpanel" aria-labelledby="tab-rankings" tabindex="0" hidden></section>
-        <section class="about" id="map-about" aria-labelledby="about">
-            <h2 id="about" data-text="about">Como funciona</h2>
-            <p data-text="instructions">Mova o mapa ou aproxime o zoom para explorar outra área. As cores das linhas seguem a penalidade, que combina a rugosidade do pavimento e os buracos. Os marcadores mostram a localização aproximada de buracos e lombadas. Lombadas e velocidade não somam pontos. Selecione um trecho ou marcador para ver os detalhes.</p>
-            <noscript>Ative o JavaScript para usar o mapa. / Enable JavaScript to use the map.</noscript>
-        </section>
-        <!-- adsense-placement -->
+        <section class="statistics-panel wrap" id="view-cities" role="tabpanel" aria-labelledby="tab-cities" tabindex="0" hidden></section>
+        <section class="statistics-panel wrap" id="view-states" role="tabpanel" aria-labelledby="tab-states" tabindex="0" hidden></section>
+        <section class="statistics-panel wrap" id="view-countries" role="tabpanel" aria-labelledby="tab-countries" tabindex="0" hidden></section>
+        <section class="statistics-panel wrap" id="view-rankings" role="tabpanel" aria-labelledby="tab-rankings" tabindex="0" hidden></section>
+        <div class="wrap">
+            <!-- adsense-placement -->
+        </div>
     </main>
-    <footer class="wrap geography-credit">
-        <span data-text="geographyCredit">Dados geográficos</span>
-        <a href="https://www.openstreetmap.org/copyright" data-text="osmCredit">© colaboradores do OpenStreetMap</a>
-        <span aria-hidden="true">·</span>
+    <dialog class="about-dialog" id="about-dialog" aria-labelledby="about">
+        <h2 id="about" data-text="about">Como funciona</h2>
+        <p data-text="intro">Explore os trechos medidos pelo BumpMap e veja onde foram detectados buracos e lombadas.</p>
+        <p data-text="instructions">Mova o mapa ou aproxime o zoom para explorar outra área. As cores das linhas seguem a penalidade, que combina a rugosidade do pavimento e os buracos. Os marcadores mostram a localização aproximada de buracos e lombadas. Lombadas e velocidade não somam pontos. Selecione um trecho ou marcador para ver os detalhes.</p>
+        <form method="dialog"><button class="primary" data-text="closeAbout">Fechar</button></form>
+    </dialog>
+    <footer class="home-footer geography-credit">
+        <button type="button" id="about-open" class="map-link" data-text="about">Como funciona</button>
+        <span class="osm-credit"><span data-text="geographyCredit">Dados geográficos</span>
+        <a href="https://www.openstreetmap.org/copyright" data-text="osmCredit">© colaboradores do OpenStreetMap</a></span>
         <a href="https://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais/15774-malhas.html">IBGE</a>
-        <span aria-hidden="true">·</span>
         <a href="/privacidade" data-text="privacyPolicy">Política de privacidade</a>
     </footer>
 </body>

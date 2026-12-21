@@ -89,6 +89,8 @@ private suspend fun ApplicationCall.respondWebsiteResource(path: String) {
         respond(HttpStatusCode.NotFound)
     } else {
         response.header("X-Content-Type-Options", "nosniff")
+        // Without this, Cloudflare serves the previous styles and scripts for hours after a deploy.
+        response.header(HttpHeaders.CacheControl, "no-cache")
         respond(content)
     }
 }

@@ -5,24 +5,35 @@ import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,11 +44,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -126,7 +145,7 @@ internal fun MapScreen(
     var orientation by remember(preferences) {
         mutableStateOf(MapOrientation.fromPreference(preferences.getString("orientation", null)))
     }
-    var showLegend by remember(preferences) { mutableStateOf(preferences.getBoolean("show_legend", true)) }
+    var showLegend by remember(preferences) { mutableStateOf(preferences.getBoolean("legend_open", false)) }
     val mapView = remember { MapView(context) }
     MapLifecycle(mapView)
     val recorderStatus by RecorderState.status.collectAsStateWithLifecycle()
@@ -145,6 +164,8 @@ internal fun MapScreen(
     var selection by remember(isRecording) { mutableStateOf<RoadSelection?>(null) }
     val tapRadius = with(LocalDensity.current) { 12.dp.toPx() }
     val targetPadding = with(LocalDensity.current) { 32.dp.roundToPx() }
+    val compassTop = with(LocalDensity.current) { 68.dp.roundToPx() }
+    val compassEnd = with(LocalDensity.current) { 12.dp.roundToPx() }
     val features = remember(pilotViewport) {
         pilotViewport?.features.orEmpty().distinctBy { it.id() }.onEach { feature ->
             RoadMapMetrics.from(feature)?.let { feature.addStringProperty(MAP_QUALITY, it.quality.code) }
@@ -224,6 +245,7 @@ internal fun MapScreen(
                 mapView.apply {
                     getMapAsync { readyMap ->
                         readyMap.cameraPosition = START_POSITION
+                        readyMap.uiSettings.setCompassMargins(0, compassTop, compassEnd, 0)
                         readyMap.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                             localizeLabels(style, language)
                             DetectionLayers.entries.forEach { style.addDetectionLayers(it) }
@@ -235,90 +257,70 @@ internal fun MapScreen(
                 }
             },
         )
+        val visibleBox by viewport.collectAsStateWithLifecycle()
         val notice = when {
+            loadedStyle == null -> null
+            visibleBox == null || pilotViewport?.hasMore == true -> R.string.map_zoom_for_more
+            isRecording -> null
             unavailable -> R.string.map_unavailable
-            features.isEmpty() -> R.string.map_no_data
+            pilotViewport != null && features.isEmpty() -> R.string.map_no_data
             else -> null
         }
-        if (notice != null && !isRecording) {
-            Card(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = stringResource(notice),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        } else {
-            MapControls(
+        Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MapFilterBar(
                 filter = filter,
                 showSpeed = showSpeed,
-                canZoomForMore = pilotViewport?.hasMore == true,
-                isRecording = isRecording,
-                showLegend = showLegend,
                 onFilter = {
                     filter = it
                     selection = null
                 },
                 onShowSpeed = { speedPreference = !showSpeed },
-                onToggleLegend = {
-                    showLegend = !showLegend
-                    preferences.edit().putBoolean("show_legend", showLegend).apply()
-                },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
             )
+            notice?.let { MapNotice(stringResource(it)) }
         }
         Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            // Leaves room for the filters above and for the map credits below.
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(start = 12.dp, top = 72.dp, end = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val pendingBlocks = sync.pending.groups
-            if (selection != null || pendingBlocks > 0) {
-                // Reserve space for the buttons before measuring the cards.
+            Row(
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 Column(
                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     selection?.let { RoadDetails(it) }
-                    if (pendingBlocks > 0) {
-                        Card {
-                            Column(
-                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    pluralStringResource(
-                                        R.plurals.map_pending_upload_blocks, pendingBlocks, pendingBlocks,
-                                    ),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                                sync.message?.let {
-                                    Text(stringResource(it), style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
+                    if (sync.pending.groups > 0) PendingUploads(sync.pending.groups, sync.message)
+                    if (showLegend) MapLegend(filter, isRecording)
+                }
+                Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MapOrientationButton(orientation) {
+                        orientation = it
+                        preferences.edit().putString("orientation", it.key).apply()
                     }
+                    MapLocationButton(
+                        map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio,
+                        orientation, followMode, onFollowModeChange,
+                    )
                 }
             }
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MapOrientationButton(orientation) {
-                    orientation = it
-                    preferences.edit().putString("orientation", it.key).apply()
+                LegendButton(showLegend) {
+                    showLegend = !showLegend
+                    preferences.edit().putBoolean("legend_open", showLegend).apply()
                 }
-                MapLocationButton(
-                    map, loadedStyle, mapSize, recorderStatus, mapView.pixelRatio,
-                    orientation, followMode, onFollowModeChange,
-                )
+                Spacer(Modifier.weight(1f))
                 RecordingButton(isRecording)
             }
         }
@@ -353,72 +355,167 @@ private fun MapLibreMap.viewportBbox(): String? {
     return "$west,$south,$east,$north"
 }
 
+private val PillShape = RoundedCornerShape(percent = 50)
+
 @Composable
-private fun MapControls(
+private fun MapSurface(modifier: Modifier = Modifier, shape: Shape = PillShape, content: @Composable () -> Unit) {
+    Surface(modifier, shape = shape, shadowElevation = 3.dp, content = content)
+}
+
+/** Which obstacles to show and whether to label speeds. Wraps when large text does not fit in one line. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MapFilterBar(
     filter: MapFilter,
     showSpeed: Boolean,
-    canZoomForMore: Boolean,
-    isRecording: Boolean,
-    showLegend: Boolean,
     onFilter: (MapFilter) -> Unit,
     onShowSpeed: () -> Unit,
-    onToggleLegend: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Card(modifier) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MapSurface {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(3.dp).selectableGroup()) {
                 MapFilter.entries.forEach { option ->
-                    FilterChip(
+                    PillOption(
+                        label = stringResource(option.label),
                         selected = filter == option,
-                        onClick = { onFilter(option) },
-                        label = { Text(stringResource(option.label)) },
+                        modifier = Modifier.selectable(filter == option, role = Role.RadioButton) { onFilter(option) },
                     )
                 }
             }
-            if (showLegend) {
-                if (isRecording) {
-                    Text(stringResource(R.string.map_current_trip), style = MaterialTheme.typography.labelMedium)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RoadQuality.entries.forEach { quality ->
-                        LegendRow(ComposeColor(quality.color), stringResource(quality.labelRes), isLine = true)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EventType.entries.filter { filter.event == null || it == filter.event }.forEach { type ->
-                        LegendRow(ComposeColor(type.color), stringResource(type.labelRes), isLine = false)
-                    }
+        }
+        val speedLabel = stringResource(R.string.map_show_speed)
+        MapSurface {
+            PillOption(
+                label = stringResource(R.string.map_speed_unit),
+                selected = showSpeed,
+                modifier = Modifier
+                    .toggleable(showSpeed, role = Role.Switch) { onShowSpeed() }
+                    .semantics { contentDescription = speedLabel },
+                outerPadding = 3.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PillOption(label: String, selected: Boolean, modifier: Modifier, outerPadding: Dp = 0.dp) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .padding(outerPadding)
+            .clip(PillShape)
+            .background(if (selected) colors.primary else ComposeColor.Transparent)
+            .then(modifier)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MapNotice(text: String) {
+    MapSurface(shape = RoundedCornerShape(18.dp)) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun LegendButton(expanded: Boolean, onClick: () -> Unit) {
+    val state = stringResource(if (expanded) R.string.map_hide_legend else R.string.map_show_legend)
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.semantics { onClick(label = state, action = null) },
+        shape = PillShape,
+        color = if (expanded) colors.primaryContainer else colors.surface,
+        shadowElevation = 3.dp,
+    ) {
+        Row(
+            Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QualityScale(Modifier.width(24.dp).height(7.dp))
+            Text(stringResource(R.string.map_legend), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun QualityScale(modifier: Modifier = Modifier) {
+    Row(modifier.clip(PillShape)) {
+        RoadQuality.entries.forEach { Box(Modifier.weight(1f).fillMaxHeight().background(ComposeColor(it.color))) }
+    }
+}
+
+@Composable
+private fun MapLegend(filter: MapFilter, isRecording: Boolean) {
+    MapSurface(shape = RoundedCornerShape(14.dp)) {
+        Column(
+            Modifier.widthIn(min = 232.dp).width(IntrinsicSize.Max).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            QualityScale(Modifier.fillMaxWidth().height(6.dp))
+            Row {
+                RoadQuality.entries.forEach {
+                    Text(
+                        stringResource(it.labelRes),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(
-                    selected = showSpeed,
-                    onClick = onShowSpeed,
-                    label = { Text(stringResource(R.string.map_show_speed)) },
-                )
-                TextButton(onClick = onToggleLegend) {
-                    Text(stringResource(if (showLegend) R.string.map_hide_legend else R.string.map_show_legend))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                EventType.entries.filter { filter.event == null || it == filter.event }.forEach { type ->
+                    LegendRow(ComposeColor(type.color), stringResource(type.labelRes), isLine = false)
                 }
             }
-            if (canZoomForMore) {
-                Text(stringResource(R.string.map_zoom_for_more), style = MaterialTheme.typography.bodySmall)
-            }
+            if (isRecording) Text(stringResource(R.string.map_current_trip), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun PendingUploads(blocks: Int, message: Int?) {
+    MapSurface(shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(
+                pluralStringResource(R.plurals.map_pending_upload_blocks, blocks, blocks),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
 
 @Composable
 private fun RoadDetails(selection: RoadSelection) {
-    Card {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    MapSurface(shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val source = if (selection.isLive) R.string.map_live_segment else R.string.map_shared_segment
             Text(stringResource(source), style = MaterialTheme.typography.labelMedium)
             LegendRow(ComposeColor(selection.quality.color), stringResource(selection.quality.labelRes), isLine = true)
-            Text(stringResource(R.string.map_mean_speed_value, selection.meanSpeedKmh))
+            val details = MaterialTheme.typography.bodyMedium
+            Text(stringResource(R.string.map_mean_speed_value, selection.meanSpeedKmh), style = details)
             selection.sharedMetrics?.let { metrics ->
-                Text(stringResource(R.string.map_obstacle_counts, metrics.potholes, metrics.speedBumps))
-                Text(stringResource(R.string.map_penalty_points, metrics.penaltyPoints))
+                Text(stringResource(R.string.map_obstacle_counts, metrics.potholes, metrics.speedBumps), style = details)
+                Text(stringResource(R.string.map_penalty_points, metrics.penaltyPoints), style = details)
             }
         }
     }
@@ -426,13 +523,13 @@ private fun RoadDetails(selection: RoadSelection) {
 
 @Composable
 private fun LegendRow(color: ComposeColor, label: String, isLine: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier
                 .size(width = if (isLine) 18.dp else 10.dp, height = if (isLine) 5.dp else 10.dp)
-                .background(color, if (isLine) RoundedCornerShape(2.dp) else CircleShape),
+                .background(color, if (isLine) RoundedCornerShape(2.dp) else CircleShape)
+                .then(if (isLine) Modifier else Modifier.border(1.dp, ComposeColor.White, CircleShape)),
         )
-        Spacer(Modifier.width(if (isLine) 6.dp else 14.dp))
         Text(label, style = MaterialTheme.typography.bodySmall)
     }
 }

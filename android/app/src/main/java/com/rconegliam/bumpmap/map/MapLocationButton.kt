@@ -9,13 +9,14 @@ import android.graphics.PointF
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -26,9 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -130,15 +134,15 @@ internal fun MapLocationButton(
 
     val followState = stringResource(if (followMode.isFollowing) R.string.map_follow_on else R.string.map_follow_off)
     val colors = MaterialTheme.colorScheme
-    FilledTonalIconToggleButton(
+    Surface(
         checked = followMode.isFollowing,
-        modifier = Modifier.semantics { stateDescription = followState },
-        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-            containerColor = colors.surfaceVariant,
-            contentColor = colors.onSurfaceVariant,
-            checkedContainerColor = colors.primary,
-            checkedContentColor = colors.onPrimary,
-        ),
+        modifier = Modifier.semantics {
+            role = Role.Checkbox
+            stateDescription = followState
+        },
+        shape = CircleShape,
+        color = if (followMode.isFollowing) colors.primary else colors.surface,
+        shadowElevation = 3.dp,
         onCheckedChange = { checked ->
             permissionGranted = hasMapLocationPermission(context)
             if (!checked || permissionGranted) onFollowModeChange(followMode.toggle())
@@ -148,6 +152,7 @@ internal fun MapLocationButton(
         Icon(
             if (followMode.isFollowing) Icons.Filled.Place else Icons.Outlined.Place,
             contentDescription = stringResource(R.string.map_my_location),
+            modifier = Modifier.padding(10.dp),
         )
     }
 }
