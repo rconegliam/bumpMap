@@ -1,0 +1,65 @@
+# BumpMap no Unraid: PostGIS + rotas (OSRM) + API/site.
+# Uso (segredos fora do repositório):
+#   docker compose --env-file /mnt/cache/appdata/bumpmap/.env -f deploy/unraid/docker-compose.yml up -d --build
+name: bumpmap
+
+services:
+  postgis:
+    image: postgis/postgis:17-3.5
+    container_name: bumpmap_postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bumpmap
+      POSTGRES_USER: bumpmap
+      POSTGRES_PASSWORD: ${BUMPMAP_DB_PASSWORD:?defina no .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ${BUMPMAP_DB_DIR:?defina no .env}:/var/lib/postgresql/data
+    shm_size: 128mb
+    mem_limit: 1g
+    healthcheck:
+      # -h 127.0.0.1: só fica saudável depois da inicialização, quando o Postgres abre o TCP
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bumpmap -d bumpmap"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  routing:
+    build: ../../routing
+    image: bumpmap-routing:local
+    container_name: bumpmap_routing
+    restart: unless-stopped
+    mem_limit: 512m
+    networks:
+      default:
+        aliases:
+          # A API só aceita rotas por HTTP em loopback ou *.railway.internal
+          - routing.railway.internal
+
+  api:
+    build: ../../backend
+    image: bumpmap-api:local
+    container_name: bumpmap_api
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      routing:
+        condition: service_started
+    environment:
+      PORT: "8080"
+      PGHOST: postgis
+      PGPORT: "5432"
+      PGDATABASE: bumpmap
+      PGUSER: bumpmap
+      PGPASSWORD: ${BUMPMAP_DB_PASSWORD:?defina no .env}
+      BUMPMAP_API_TOKEN: ${BUMPMAP_API_TOKEN:?defina no .env}
+      BUMPMAP_MAP_READ_TOKEN: ${BUMPMAP_MAP_READ_TOKEN:?defina no .env}
+      BUMPMAP_ROUTING_BASE_URL: http://routing.railway.internal:5000
+      JAVA_OPTS: -XX:MaxRAMPercentage=60
+    mem_limit: 1g
+    ports:
+      - "${BUMPMAP_PORT:-8095}:8080"
+    labels:
+      net.unraid.docker.webui: "http://[IP]:[PORT:8080]/"
