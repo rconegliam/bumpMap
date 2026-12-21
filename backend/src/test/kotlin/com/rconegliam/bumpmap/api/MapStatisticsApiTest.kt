@@ -293,7 +293,15 @@ class MapStatisticsApiTest {
             assertEquals(3, dashboard.getValue("map").jsonObject.getValue("features").jsonArray.size)
             assertTrue(!body.contains("recording_id"))
 
+            val unnamedResponse = client.get("$path?city=XT-01-C")
+            assertEquals(HttpStatusCode.OK, unnamedResponse.status, unnamedResponse.bodyAsText())
+            val unnamed = Json.parseToJsonElement(unnamedResponse.bodyAsText()).jsonObject
+            assertTrue(unnamed.getValue("streets").jsonArray.isEmpty())
+            assertEquals(1, unnamed.getValue("segments").jsonArray.size)
+            assertEquals(1, unnamed.getValue("map").jsonObject.getValue("features").jsonArray.size)
+
             val empty = Json.parseToJsonElement(client.get("$path?city=XT-01-D").bodyAsText()).jsonObject
+            assertTrue(empty.getValue("streets").jsonArray.isEmpty())
             assertTrue(empty.getValue("segments").jsonArray.isEmpty())
             assertEquals(0, empty.getValue("summary").jsonObject.getValue("km").jsonPrimitive.double.toInt())
         }

@@ -1,12 +1,214 @@
 # Offline geography
 
-The backend packages a frozen PostGIS lookup dataset. Flyway creates the
+The backend packages a frozen baseline PostGIS lookup dataset. Flyway creates the
 tables and indexes in V5 and imports the bundled gzip snapshots in V6.
 The existing `migrate(pool)` call in `Application.kt` is the bootstrap: on
 Railway, start the API normally (`/app/bin/bumpmap-api` in its image) with
 the existing PostGIS connection variables. No additional service, startup
 download, API key or observation-time geocoding is needed. Flyway applies
 V6 once per database; its transaction and ID-based upserts allow safe replay.
+
+## Nationwide release (on demand)
+
+V19 only adds the nullable OSM `ref` column. It **does not** build, fetch or
+import the national dataset during API startup. Deploy the API through V19,
+then run the geography job explicitly, with direct access to the same
+private PostGIS database. The job does not deploy or update the routing graph.
+
+- **Roads:** the [OSM France Brazil extract](https://download.openstreetmap.fr/extracts/south-america/)
+  (sequence 7409842, `2026-12-11T00:48:34Z`). Whole ways use their OSM IDs,
+  including unnamed `track`, `unclassified`, `residential` and `service`
+  roads when their access tags allow motor traffic. The builder honors the
+  most specific access tag (`motorcar`, `motor_vehicle`, `vehicle`, `access`),
+  excludes explicitly restricted ways, highway areas and non-motor-road
+  classes, and counts incomplete or invalid ways it skips. It stores the
+  way's `ref` separately and uses it as the label if there is no name.
+  Ways with neither a name nor a ref have an empty label: they still match
+  observations but are not candidates in named-street statistics. It does not
+  infer refs from route relations or resolve conditional restrictions.
+- **Boundaries:** [IBGE Malha Municipal Digital 2025](https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_municipais/municipio_2025/Brasil/)
+  supplies Brazil, all 27 federative units and 5,571 municipality-level
+  entries, including Brasília and Fernando de Noronha. IBGE's two operational
+  lake areas (`4300001`, `4300002`) are not classified as cities. PostGIS
+  transforms SIRGAS 2000 (EPSG:4674) to WGS 84 (EPSG:4326). The V6/V16
+  IDs and parent hierarchy remain stable (`BR` → `BR-<UF>` →
+  `BR-<UF>-<IBGE code>`); existing boundaries are refreshed to the same
+  IBGE vintage to avoid mixing different boundary datasets.
+- **Preservation:** existing road names and geometries are never replaced and
+  existing OSM IDs are never deleted. The import can fill a missing ref on
+  an existing way. Rematch does not edit observations or reassign existing
+  samples. It adds newly matched samples using the existing 35 m matcher and
+  eligibility wrapper; the usual trigger refreshes features only for the
+  affected roads. Rematch serializes with concurrent uploads for the same
+  recording, so held recordings cannot be republished.
+- **Attribution:** keep **© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)**
+  visible and distribute the derived roads under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+  Treat road artifacts separately from IBGE boundaries and BumpMap
+  observations. Boundary credit: **Fonte: IBGE — Malha Municipal Digital
+  2025; adaptação: BumpMap.** The [IBGE data terms](https://biblioteca.ibge.gov.br/visualizacao/livros/liv102268.pdf)
+  and attribution below also apply.
+
+### Build and archive the release
+
+From the repo root on a build machine with Python 3.10+, network access and
+at least 20 GiB free disk (inputs, outputs and a temporary disk-backed OSM node
+index), run the following. Keep the verified inputs, output manifest and
+archives **outside git**. The OSM France URL is mutable: if its checksum has
+changed, retrieve the exact bytes from your release cache rather than using
+the newer file under the old release ID.
+
+```sh
+repo="$PWD"
+cache="$HOME/bumpmap-geography-national"
+release=br-20261211-ibge2025
+mkdir -p "$cache"
+python3 -m venv "$cache/venv"
+"$cache/venv/bin/pip" install -r backend/geography/requirements-national.txt
+
+osm=https://download.openstreetmap.fr/extracts/south-america
+ibge=https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_municipais/municipio_2025/Brasil
+curl -fL --retry 2 "$osm/brazil.osm.pbf" -o "$cache/brazil.osm.pbf"
+for kind in Pais UF Municipios; do
+  curl -fL --retry 2 "$ibge/BR_${kind}_2025.zip" -o "$cache/BR_${kind}_2025.zip"
+done
+"$cache/venv/bin/python" backend/geography/build_national_snapshot.py \
+  --release "$release" --output-dir "$cache/$release" \
+  --sha256-file "$repo/backend/geography/national-2025-source-sha256.txt" \
+  --osm-pbf "$cache/brazil.osm.pbf" --osm-md5 1e50f0a13a3f9a4d31392d6887632052 \
+  --ibge-dir "$cache"
+```
+
+The builder requires a new output directory and verified SHA-256 inputs.
+It writes the OSM replication metadata, input and gzip digests, byte and row
+counts, and filter counts in `manifest.json`. Keep this directory together.
+Compare it with the [reference manifest](../backend/geography/national-2025-release.json)
+for this release (built with Python 3.10.12).
+For a new release, use a new name and lock its inputs in a new checksum file.
+[Geofabrik's dated Brazil extracts](https://download.geofabrik.de/south-america/brazil.html)
+are an alternative, not interchangeable under the same release name or digest.
+
+### Apply, verify and resume
+
+1. Before applying to a shared system, restore a backup to a disposable
+   PostGIS database and test the job there. Record the before/after row counts,
+   size/volume headroom (including WAL), upload latency and replica lag.
+2. Back up the target, confirm its deployed schema is at least V19, and place
+   the release directory and scripts on an authorized worker with a **direct**
+   database connection. Use the environment's `PGHOST`, `PGPORT`,
+   `PGDATABASE`, `PGUSER` and secure password/TLS configuration as applicable;
+   do not make the database public. The importing role needs sufficient
+   permissions to write geography/samples, validate matches and analyze the
+   tables. For staging or production, use a quiet interval.
+3. Run import first, verify geographic coverage, then run rematch:
+
+```sh
+"$cache/venv/bin/python" backend/geography/import_national_snapshot.py \
+  --phase import --snapshot "$cache/$release"
+"$cache/venv/bin/python" backend/geography/import_national_snapshot.py \
+  --phase rematch
+```
+
+The CLI also supports the combined default, `--snapshot "$cache/$release"`.
+It verifies archive contents before applying them and commits progressively
+(32 boundaries or 10,000 ways per transaction by default). Regions become
+available as batches commit, not all at once. The rematch takes one brief
+share lock to drain uploads that may have seen the previous road set,
+then scans the observation primary key in pages of 500. Rematch only holds
+recording locks within a page. If a database lock takes longer than 3 seconds,
+the job exits; lower `--road-batch-size` or `--observation-batch-size` if
+needed and rerun the failed phase. Rerunning from the start is safe: committed
+upserts and samples are retained, and already matched rows are skipped.
+There is no automatic rollback of a partially applied release: use the
+prepared backup/restore plan if reverting is necessary.
+
+Sanity checks (from `psql` on the target):
+
+```sql
+SELECT level, count(*) FROM map_admin_areas GROUP BY level ORDER BY level;
+SELECT count(*) AS ways, count(ref) AS with_ref,
+       count(*) FILTER (WHERE name = '') AS unnamed
+FROM map_street_ways;
+SELECT relname, pg_size_pretty(pg_total_relation_size(oid))
+FROM pg_class WHERE oid IN ('map_admin_areas'::regclass, 'map_street_ways'::regclass);
+SELECT count(*) AS published_held_samples
+FROM public_map_samples JOIN public_map_held_recordings USING (recording_id);
+```
+
+Expect at least 5,571 city rows, 27 states and one country, and zero held
+samples. Verify point lookups and uploads in a mix of urban and rural areas
+across the five regions, and confirm that pre-existing sample IDs still
+match their original ways.
+
+### Measured footprint
+
+The locked France PBF is 2,360,038,515 bytes; the three IBGE ZIPs total
+258,536,207 bytes. The France download took 1m42s on the build VM. The
+Geofabrik download was much slower on the same VM; it was not needed for
+this release. Building the national road archive took about 11m20s,
+using a 5.2 GiB disk-backed node index and peaking at 5.5 GiB of resident
+memory including mapped file pages. The administrative build took about
+1m02s. Archive sizes and counts:
+
+| Archive | Rows | Compressed bytes |
+| --- | ---: | ---: |
+| `admin-areas.csv.gz` | 5,599 | 334,898,390 |
+| `street-ways.csv.gz` | 6,856,172 | 929,997,884 |
+
+Of the selected ways, 4,075,656 have neither a name nor a ref and 287,224
+have a ref. The builder skipped 16 incomplete ways.
+
+The **full import** took 8m13s on a local PostgreSQL 17.5 / PostGIS 3.5.2
+database upgraded from the V18 baseline. It inserted 6,281,878 new ways,
+enriched 54,510 existing refs and kept 240 baseline ways absent from the
+new extract. The final road and administrative tables (including indexes
+and TOAST) occupied 3,562,405,888 and 367,099,904 bytes respectively.
+The cluster generated about 10.6 GB of cumulative WAL during the import;
+allow headroom for retained WAL and replicas in addition to table growth.
+All 5,599 administrative polygons were valid. The eight-observation
+rematch inserted three matches and published zero held samples. These
+are local measurements, not a forecast for a shared database or a
+multi-driver load test.
+
+In a PostgreSQL 17.5 / PostGIS 3.5.2 clone of the V18 baseline, an
+import of **all IBGE boundaries plus a Roraima road sample** took 40s
+including checksum validation and an eight-observation rematch. The
+2,727,474-byte road archive had 20,267 rows (14,886 new ways plus 924
+new refs on existing ways). The local database held 367,124,480 bytes
+of administrative data/indexes and 279,060,480 bytes of road data/indexes
+after the sample, up from 1,171,456 and 270,172,160 bytes respectively.
+All 5,599 imported polygons were valid, and one observation matched
+without publishing any held samples. This is a sample import timing,
+not a production capacity benchmark.
+
+For local fixture tests with the PostGIS connection variables from
+[backend/README.md](../backend/README.md#local-verification):
+
+```sh
+"$cache/venv/bin/python" -m unittest discover -s backend/geography -p 'test_national_geography.py' -v
+```
+
+## São Paulo highway expansion (V18)
+
+V18 adds major São Paulo roads, including the Castello Branco (SP-280).
+It uses the OpenStreetMap `motorway`, `trunk`, `primary` and `secondary`
+classes and their links, applying the same access filters as V6. It uses
+the road reference where a name is unavailable. Existing way IDs and
+matched measurements are kept. The migration tries matching previously
+unmatched measurements against the expanded network using the normal
+public-map eligibility and 35-metre matching rules.
+
+The snapshot contains 109,775 ways and is 9,503,647 bytes compressed
+(SHA-256 `f028907c46bee1ef216d75ff84226d899cdd0d56081d976f212a10168b17f02d`).
+The source is the OpenStreetMap France São Paulo extract linked below,
+replication sequence 7409849 at `2026-12-11T00:55:29Z` (PBF SHA-256
+`f9ea05cb5d51dcaaaa4f8cc9586aa5fb62761c576f7d3cee234fe61f25674a4d`).
+The attribution and ODbL terms below also apply to this snapshot.
+
+```sh
+python backend/geography/build_highway_snapshot.py \
+  --osm-pbf "$cache/sao-paulo.osm.pbf" \
+  --output backend/src/main/resources/geography/v18-sp-highways.csv.gz
+```
 
 ## Capital-city expansion (V16)
 
@@ -88,21 +290,21 @@ with ID `osm-way-<OSM way ID>`, not a unique ID for an entire named street.
   (metres). Order candidates by `ST_Distance(geom::geography, point::geography)`
   and ID; return no match if there are no candidates within the radius.
   Use the indexed expressions without further wrapping the table geometry.
-- OSM ways stay whole when they intersect a pilot city, so a few extend
-  past the municipal limits. The snapshot excludes unnamed roads, areas,
+- In the pilot baseline, OSM ways stay whole when they intersect a pilot city,
+  so a few extend past the municipal limits. That baseline excludes unnamed roads, areas,
   explicit no/private motor-vehicle access and non-motor-road highway
   classes. The builder also skips incomplete ways (two in this state
   extract). OSM tagging and proximity cannot guarantee travel permission
   or identify the correct street at a junction or overpass. This is not a
   routing graph: it does not model connectivity, turn restrictions,
   conditional access or live changes.
-- The four simplified polygons and two-city road footprint are pilot
-  coverage, not a nationwide address or boundary authority. Outside the
-  pilot cities, a state or country match can still be returned without a
-  street; outside Brazil, neither is generally available. Do not invent
-  a city or a street for unmatched observations.
+- Before the national import, outside the covered municipalities and São
+  Paulo highway network, a state or country match can still be returned
+  without a street. After import, an unmatched road is still possible near
+  missing OSM geometry or outside the 35 m radius. Do not invent a city or a street
+  for unmatched observations.
 
-## Rebuilding and publishing a refresh
+## Rebuilding a pilot baseline snapshot
 
 Run from the repository root with Python 3.10+, GEOS supplied by the
 pinned Shapely wheel, and network access on the **build workstation**.

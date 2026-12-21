@@ -117,7 +117,7 @@ private val municipalSql = """
                SUM(potholes) AS potholes, SUM(speed_bumps) AS speed_bumps,
                jsonb_build_array(ST_XMin(ST_Extent(geom)), ST_YMin(ST_Extent(geom)),
                                  ST_XMax(ST_Extent(geom)), ST_YMax(ST_Extent(geom))) AS bounds
-        FROM segments GROUP BY name
+        FROM segments WHERE btrim(name) <> '' GROUP BY name
         ORDER BY AVG(penalty) DESC, name COLLATE "C" LIMIT 50
     ), obstacles AS (
         SELECT COALESCE(segments.potholes, event_counts.potholes) AS potholes,
