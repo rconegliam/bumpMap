@@ -1,6 +1,7 @@
-import { messages } from "./messages.js?v=2";
+import { messages } from "./messages.js?v=3";
 import { createRoutePlanner } from "./routes.js?v=2";
 import { createStatistics } from "./statistics.js?v=2";
+import { createCharts } from "./charts.js?v=1";
 import { addObservationLayers, isEvent, isSegment, source, styleUrl } from "./observation-layers.js";
 import { focusMap, targetFromSearch } from "./map-target.js";
 
@@ -30,6 +31,8 @@ const legendPanel = document.querySelector("#legend-panel");
 const aboutDialog = document.querySelector("#about-dialog");
 const statisticsRoot = document.createElement("div");
 const statistics = createStatistics(statisticsRoot, { onSelectPlace: selectPlace });
+const chartsRoot = document.createElement("div");
+const charts = createCharts(chartsRoot, { onSelectPlace: selectPlace });
 
 let language = "pt-BR";
 let activeView = "map";
@@ -83,6 +86,7 @@ function setLanguage(value) {
     for (const button of localeButtons) button.setAttribute("aria-pressed", String(button.dataset.language === value));
     showStatus(statusKey, statusError);
     statistics.setLanguage(value);
+    charts.setLanguage(value);
     routePlanner?.setLanguage(value);
     if (popup && selected) popup.setDOMContent(details(selected));
     updateMapLabels();
@@ -389,13 +393,18 @@ function switchView(view) {
         document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
     }
     document.body.dataset.view = view;
+    if (view !== "charts") charts.hide();
+    if (view === "map" || view === "charts") statistics.hide();
     if (view === "map") {
-        statistics.hide();
         map?.resize();
         applyMapTarget();
         loadViewport();
     } else {
         cancelRequest();
+        if (view === "charts") {
+            charts.show();
+            return;
+        }
         document.getElementById(`view-${view}`).append(statisticsRoot);
         statistics.show(view);
     }
@@ -403,7 +412,7 @@ function switchView(view) {
 
 refresh.addEventListener("click", () => {
     if (activeView !== "map") {
-        statistics.refresh();
+        (activeView === "charts" ? charts : statistics).refresh();
         return;
     }
     loadViewport(true);
@@ -448,5 +457,6 @@ for (const [index, tab] of tabs.entries()) {
 }
 togglePanel(legendToggle, legendPanel, storedLegend());
 initMap();
+document.querySelector("#view-charts").append(chartsRoot);
 document.querySelector("#view-cities").append(statisticsRoot);
 statistics.show("cities");

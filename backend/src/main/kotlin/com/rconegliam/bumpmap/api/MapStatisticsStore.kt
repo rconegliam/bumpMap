@@ -77,7 +77,7 @@ internal fun DataSource.readMapStatistics(query: MapStatisticsQuery): MapStatist
         }
     }
 
-private fun Connection.validStatisticsFilters(filters: Map<MapStatisticsLevel, String>): Boolean {
+internal fun Connection.validStatisticsFilters(filters: Map<MapStatisticsLevel, String>): Boolean {
     val deepest = filters.keys.minByOrNull { it.ordinal } ?: return true
     val ancestors = filters - deepest
     return prepareStatement("SELECT 1 FROM ${scopeSql(deepest, ancestors)} AND area.id = ?").use { statement ->
@@ -115,13 +115,16 @@ private fun scopeSql(level: MapStatisticsLevel, filters: Map<MapStatisticsLevel,
     }
 }
 
-private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsItem {
+/** How a row's `area_name`, `parent_name`, `grandparent_name` and `street_name` read at one level. */
+internal class PlaceNames(val id: String, val name: String, val city: String?, val state: String?, val country: String?)
+
+internal fun ResultSet.placeNames(level: MapStatisticsLevel): PlaceNames {
     val areaId = getString("area_id")
     val areaName = getString("area_name")
     val parent = getString("parent_name")
     val grandparent = getString("grandparent_name")
     val street = getString("street_name")
-    return MapStatisticsItem(
+    return PlaceNames(
         id = street?.let { "$areaId:$it" } ?: areaId,
         name = street ?: areaName,
         city = areaName.takeIf { level == MapStatisticsLevel.CITY || level == MapStatisticsLevel.STREET },
@@ -135,6 +138,21 @@ private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsIt
             MapStatisticsLevel.STATE -> parent
             MapStatisticsLevel.COUNTRY -> areaName
         },
+    )
+}
+
+internal fun ResultSet.placeBounds(): List<Double>? = getDouble("west").takeUnless { wasNull() }?.let {
+    listOf(it, getDouble("south"), getDouble("east"), getDouble("north"))
+}
+
+private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsItem {
+    val place = placeNames(level)
+    return MapStatisticsItem(
+        id = place.id,
+        name = place.name,
+        city = place.city,
+        state = place.state,
+        country = place.country,
         segmentCount = getLong("segment_count"),
         observedKm = getDouble("observed_km"),
         averageSpeedKmh = getDouble("average_speed_kmh"),
@@ -142,11 +160,17 @@ private fun ResultSet.statisticsItem(level: MapStatisticsLevel): MapStatisticsIt
         potholes = getLong("potholes"),
         speedBumps = getLong("speed_bumps"),
         rankingPosition = getLong("ranking_position").takeUnless { wasNull() },
-        bounds = getDouble("west").takeUnless { wasNull() }?.let {
-            listOf(it, getDouble("south"), getDouble("east"), getDouble("north"))
-        },
+        bounds = placeBounds(),
     )
 }
+
+/** The measurements that count in public statistics, given an `observation` row and its `props.value`. */
+internal const val COUNTED_SEGMENT_SQL = """props.value->>'kind' = 'segment'
+              AND props.value->>'recording_id' IS NOT NULL
+              AND bumpmap_allows_public_observation(props.value)
+              AND props.value->>'potholes' IS NOT NULL
+              AND props.value->>'speed_bumps' IS NOT NULL
+              AND (props.value->>'roughness' IS NOT NULL OR props.value->>'score' IS NOT NULL)"""
 
 private fun statisticsSql(query: MapStatisticsQuery): String {
     val matchStreets = query.level == MapStatisticsLevel.STREET
@@ -182,12 +206,7 @@ private fun statisticsSql(query: MapStatisticsQuery): String {
             $streetJoin
             CROSS JOIN LATERAL (SELECT observation.feature->'properties' AS value) props
             WHERE $areaId IS NOT NULL
-              AND props.value->>'kind' = 'segment'
-              AND props.value->>'recording_id' IS NOT NULL
-              AND bumpmap_allows_public_observation(props.value)
-              AND props.value->>'potholes' IS NOT NULL
-              AND props.value->>'speed_bumps' IS NOT NULL
-              AND (props.value->>'roughness' IS NOT NULL OR props.value->>'score' IS NOT NULL)
+              AND $COUNTED_SEGMENT_SQL
               $scope
         ), grouped AS MATERIALIZED (
             SELECT area_id, street_name, COUNT(*) AS segment_count, SUM(length_metres) / 1000 AS observed_km,

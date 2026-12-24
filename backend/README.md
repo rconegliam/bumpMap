@@ -14,6 +14,7 @@ in a private S3-compatible bucket. The website and current Android client read t
 | GET | `/v1/observations?bbox=west,south,east,north` | Returns up to 500 intersecting features in a GeoJSON FeatureCollection |
 | GET | `/v1/public/map/observations?bbox=west,south,east,north` | Returns up to 500 aggregated road and obstacle features |
 | GET | `/v1/public/map/statistics?level=city&sort=coverage&limit=20&offset=0` | Returns statistics or ranked results for measured cities, states, countries or streets |
+| GET | `/v1/public/map/statistics/quality?level=city&rank_by=poor_share&min_segments=10` | Returns the worst places with their share of good, fair, poor and bad segments |
 | GET | `/v1/public/map/route?from=lon,lat&to=lon,lat` | Calculates a car route between two points in the pilot area |
 | GET | `/v1/public/map/route/config` | Reports whether routing is enabled and whether the provider is external |
 | PUT | `/v1/recordings/{id}/{kind}/{number}?parts=…&name=…` | Saves one part of an original recording file and returns 204 |
@@ -117,6 +118,26 @@ add to the distance and obstacle totals, and small samples can appear in
 rankings. Only places with qualifying data appear.
 The [geography snapshot](../docs/geography.md) documents the boundary and
 street sources and coverage.
+
+### Quality charts
+
+The website's charts tab reads `GET /v1/public/map/statistics/quality`. It
+takes the same `level` and area filters as the statistics above, plus:
+
+| Parameter | Values | Default |
+| --- | --- | --- |
+| `rank_by` | `poor_share` (poor and bad segments), `average_penalty_points`, `potholes_per_km` | `poor_share` |
+| `min_segments` | Leaves out places with fewer measured segments (1 or more) | 1 |
+| `days` | Only measurements received in the last 1 to 3650 days | all |
+| `limit` | 1 to 100 places, worst first | 20 |
+
+Each item has a `summary` with its segment count, kilometres, mean penalty,
+potholes and `quality`, the number of measured segments rated good, fair, poor
+and bad with the same limits as the map. `total` counts the places that qualify
+and `small_samples` the ones `min_segments` left out. `overall` sums up every
+measurement in the filtered area and period, including segments without a
+street or city, and is absent when there are none. Measurements without a
+known arrival date only appear when `days` is not set.
 
 ### Car routes
 

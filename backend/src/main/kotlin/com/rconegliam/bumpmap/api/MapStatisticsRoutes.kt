@@ -37,6 +37,19 @@ internal fun Route.mapStatisticsRoutes(store: ObservationStore, publicReads: Pub
                 if (page == null) call.respond(HttpStatusCode.BadRequest, ApiError("invalid_statistics_query"))
                 else call.respond(page)
             }
+            get("/quality") {
+                val query = MapQualityQuery.parse(call.request.queryParameters)
+                if (query == null) {
+                    call.respond(HttpStatusCode.BadRequest, ApiError("invalid_statistics_query"))
+                    return@get
+                }
+                val result = if (publicReads != null) {
+                    publicReads.run(call) { QualityResult(store.mapQuality(query)) } ?: return@get
+                } else withContext(Dispatchers.IO) { QualityResult(store.mapQuality(query)) }
+                val page = result.page
+                if (page == null) call.respond(HttpStatusCode.BadRequest, ApiError("invalid_statistics_query"))
+                else call.respond(page)
+            }
             get("/areas") {
                 val parent = call.request.queryParameters["parent"]
                 if (parent != null && !adminAreaId.matches(parent)) {
@@ -55,9 +68,20 @@ internal enum class MapStatisticsLevel(val parameter: String) {
     STREET("street"), CITY("city"), STATE("state"), COUNTRY("country");
 
     val ancestors: List<MapStatisticsLevel> get() = entries.drop(ordinal + 1)
+
+    /** The area filters in [parameters], or null when one is repeated, malformed or not above this level. */
+    fun parseFilters(parameters: Parameters): Map<MapStatisticsLevel, String>? = buildMap {
+        for (area in STREET.ancestors) {
+            val values = parameters.getAll(area.parameter) ?: continue
+            val id = values.singleOrNull() ?: return null
+            if (area !in ancestors || !adminAreaId.matches(id)) return null
+            put(area, id)
+        }
+    }
 }
 
 private data class StatisticsResult(val page: MapStatisticsPage?)
+private data class QualityResult(val page: MapQualityPage?)
 private val adminAreaId = Regex("[A-Za-z0-9-]{1,40}")
 
 internal enum class MapStatisticsSort(val parameter: String, val order: String) {
@@ -104,14 +128,7 @@ internal data class MapStatisticsQuery(
             val limit = (parameters["limit"] ?: "50").toIntOrNull() ?: return null
             val offset = (parameters["offset"] ?: "0").toIntOrNull() ?: return null
             if (limit !in 1..100 || offset < 0) return null
-            val filters = buildMap {
-                for (area in MapStatisticsLevel.STREET.ancestors) {
-                    val values = parameters.getAll(area.parameter) ?: continue
-                    val id = values.singleOrNull() ?: return null
-                    if (area !in level.ancestors || !adminAreaId.matches(id)) return null
-                    put(area, id)
-                }
-            }
+            val filters = level.parseFilters(parameters) ?: return null
             return MapStatisticsQuery(level, sort, limit, offset, filters, column, direction)
         }
     }

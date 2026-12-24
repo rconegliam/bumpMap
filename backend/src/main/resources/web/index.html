@@ -7,11 +7,12 @@
     <meta name="description" content="Consulte a qualidade do pavimento, buracos e lombadas detectados pelo BumpMap.">
     <title>BumpMap — Mapa de qualidade das vias</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
-    <link rel="stylesheet" href="/assets/app.css?v=2">
+    <link rel="stylesheet" href="/assets/app.css?v=3">
     <link rel="stylesheet" href="/assets/routes.css?v=2">
     <link rel="stylesheet" href="/assets/statistics.css">
+    <link rel="stylesheet" href="/assets/charts.css?v=1">
     <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-    <script type="module" src="/assets/app.js?v=2"></script>
+    <script type="module" src="/assets/app.js?v=3"></script>
     <!-- adsense-script -->
 </head>
 <body class="home" data-view="map">
@@ -21,6 +22,7 @@
             <div class="home-nav">
                 <div class="views" role="tablist" data-label="views" aria-label="Consultas">
                     <button type="button" id="tab-map" role="tab" data-view="map" data-text="tabMap" aria-controls="view-map" aria-selected="true">Mapa</button>
+                    <button type="button" id="tab-charts" role="tab" data-view="charts" data-text="tabCharts" aria-controls="view-charts" aria-selected="false" tabindex="-1">Gráficos</button>
                     <button type="button" id="tab-cities" role="tab" data-view="cities" data-text="tabCities" aria-controls="view-cities" aria-selected="false" tabindex="-1">Cidades</button>
                     <button type="button" id="tab-states" role="tab" data-view="states" data-text="tabStates" aria-controls="view-states" aria-selected="false" tabindex="-1">Estados</button>
                     <button type="button" id="tab-countries" role="tab" data-view="countries" data-text="tabCountries" aria-controls="view-countries" aria-selected="false" tabindex="-1">Países</button>
@@ -74,6 +76,7 @@
                 </button>
             </div>
         </section>
+        <section class="statistics-panel wrap" id="view-charts" role="tabpanel" aria-labelledby="tab-charts" tabindex="0" hidden></section>
         <section class="statistics-panel wrap" id="view-cities" role="tabpanel" aria-labelledby="tab-cities" tabindex="0" hidden></section>
         <section class="statistics-panel wrap" id="view-states" role="tabpanel" aria-labelledby="tab-states" tabindex="0" hidden></section>
         <section class="statistics-panel wrap" id="view-countries" role="tabpanel" aria-labelledby="tab-countries" tabindex="0" hidden></section>

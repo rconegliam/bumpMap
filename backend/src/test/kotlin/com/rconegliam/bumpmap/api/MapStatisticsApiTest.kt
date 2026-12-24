@@ -274,6 +274,87 @@ class MapStatisticsApiTest {
     }
 
     @Test
+    fun ranksPlacesByQualityAndSumsUpTheFilteredArea() = withSchema { database ->
+        val west = seedObservations(ObservationStore(database))
+        testApplication {
+            application { statisticsApi(database) }
+            val cities = client.quality("level=city&state=XT-01")
+            assertEquals(3L, cities.total)
+            assertEquals(0L, cities.smallSamples)
+            assertEquals(listOf("XT-01-A", "XT-01-C", "XT-01-B").toSet(), cities.items.map { it.id }.toSet())
+            val alpha = cities.items.first()
+            assertEquals("XT-01-A", alpha.id)
+            assertEquals("Alpha", alpha.name)
+            assertEquals("Central", alpha.state)
+            assertEquals("Testland", alpha.country)
+            assertEquals("XT-01", alpha.parentId)
+            assertEquals(listOf(0.0, 0.0, 0.01, 0.02), alpha.bounds)
+            assertEquals(5L, alpha.summary.segmentCount)
+            assertEquals(MapQualityCounts(good = 2, fair = 1, poor = 2, bad = 0), alpha.summary.quality)
+            assertEquals(65.0 / 5, alpha.summary.averagePenaltyPoints)
+            assertEquals(1L, alpha.summary.potholes)
+            assertEquals(1 / (5 * MEASURED_KM), alpha.summary.potholesPerKm!!, 0.01)
+
+            // One segment is in the state but in no city, so only the overall summary counts it.
+            val overall = checkNotNull(cities.overall)
+            assertEquals(8L, overall.segmentCount)
+            assertEquals(8L, overall.quality.run { good + fair + poor + bad })
+            assertEquals(69.0 / 8, overall.averagePenaltyPoints)
+            assertEquals(client.statistics("level=city&state=XT-01").items.associate { it.id to it.averagePenaltyPoints },
+                cities.items.associate { it.id to it.summary.averagePenaltyPoints })
+
+            val streets = client.quality("level=street&state=XT-01&min_segments=2")
+            assertEquals(1L, streets.total)
+            assertEquals(1L, streets.smallSamples)
+            val road = streets.items.single()
+            assertEquals("Shared Road", road.name)
+            assertEquals("Alpha", road.city)
+            assertEquals(MapQualityCounts(good = 1, fair = 0, poor = 2, bad = 0), road.summary.quality)
+            assertEquals(listOf(0.0045, 0.005, 0.0075, 0.005), road.bounds)
+            assertEquals(overall, streets.overall)
+
+            for (rank in MapQualityRank.entries) {
+                val worst = client.quality("level=street&rank_by=${rank.parameter}&limit=1")
+                assertEquals(listOf("Alpha"), worst.items.map { it.city }, rank.parameter)
+                assertEquals(2L, worst.total)
+            }
+            assertEquals(MapQualityPage(emptyList(), 0, 0), client.quality("level=street&city=XT-01-D"))
+
+            database.connection.use { connection ->
+                connection.prepareStatement(
+                    "UPDATE road_observations SET received_at = now() - interval '10 days' WHERE id = ANY (?::uuid[])",
+                ).use {
+                    it.setArray(1, connection.createArrayOf("text", west.toTypedArray()))
+                    assertEquals(west.size, it.executeUpdate())
+                }
+            }
+            val recent = client.quality("level=city&state=XT-01&days=7")
+            assertEquals(3L, recent.overall?.segmentCount)
+            assertEquals(setOf("XT-01-B", "XT-01-C"), recent.items.map { it.id }.toSet())
+            assertEquals(cities, client.quality("level=city&state=XT-01&days=30"))
+        }
+    }
+
+    @Test
+    fun rejectsInvalidQualityQueries() = withSchema { database ->
+        testApplication {
+            application { statisticsApi(database) }
+            assertEquals(HttpStatusCode.Unauthorized, client.get("$STATISTICS_URL/quality?level=city").status)
+            for (query in listOf(
+                "", "level=continent", "level=city&rank_by=name", "level=city&limit=0", "level=city&limit=101",
+                "level=city&min_segments=0", "level=city&min_segments=few", "level=city&days=0", "level=city&days=",
+                "level=city&days=3651", "level=city&city=XT-01-A", "level=street&state=%25",
+                "level=street&state=XT-01&state=XT-02", "level=street&country=XX",
+            )) {
+                val response = client.get("/v1/public/map/statistics/quality?$query")
+                assertEquals(HttpStatusCode.BadRequest, response.status, query)
+                assertEquals("""{"error":"invalid_statistics_query"}""", response.bodyAsText(), query)
+            }
+            assertEquals(MapQualityPage(emptyList(), 0, 0), client.quality("level=country"))
+        }
+    }
+
+    @Test
     fun municipalDashboardScopesRankingsAndMapToOneCityWithoutExposingRecordings() = withSchema { database ->
         seedObservations(ObservationStore(database))
         testApplication {
@@ -438,6 +519,21 @@ class MapStatisticsApiTest {
         assertEquals(HttpStatusCode.OK, response.status, body)
         assertEquals("no-store", response.headers[HttpHeaders.CacheControl])
         return Json.decodeFromString(body)
+    }
+
+    private suspend fun HttpClient.quality(query: String): MapQualityPage {
+        val response = get("/v1/public/map/statistics/quality?$query")
+        val body = response.bodyAsText()
+        assertEquals(HttpStatusCode.OK, response.status, body)
+        assertEquals("no-store", response.headers[HttpHeaders.CacheControl])
+        // Distances add up in no fixed order, so their last digits change between identical queries.
+        fun MapQualitySummary.rounded() = copy(
+            observedKm = Math.round(observedKm * 1e9) / 1e9,
+            potholesPerKm = potholesPerKm?.let { Math.round(it * 1e6) / 1e6 },
+        )
+        return Json.decodeFromString<MapQualityPage>(body).run {
+            copy(items = items.map { it.copy(summary = it.summary.rounded()) }, overall = overall?.rounded())
+        }
     }
 
     private fun seedObservations(store: ObservationStore): Set<String> {

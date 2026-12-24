@@ -1,0 +1,77 @@
+.charts-panel { --rank: #3f51a3; }
+.charts-controls { align-items: end; gap: .6rem .9rem; }
+.charts-clear {
+    border: 0;
+    padding: .45rem .2rem;
+    background: none;
+    color: var(--accent);
+    font-size: .88rem;
+    text-decoration: underline;
+}
+.charts-status { margin-block: .8rem; min-height: 1.5em; }
+.charts-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; transition: opacity .15s; }
+.charts-body[aria-busy="true"] { opacity: .5; }
+
+.charts-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 0; }
+.charts-tiles > div, .charts-card { border: 1px solid var(--edge); border-radius: .65rem; }
+.charts-tiles > div { padding: .65rem .85rem; }
+.charts-tiles dt { color: var(--subtle); font-size: .82rem; }
+.charts-tiles dd { margin: 0; font-size: 1.55rem; font-weight: 700; line-height: 1.25; }
+
+.charts-card { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: .85rem 1rem; }
+.charts-card h3 { font-size: 1rem; }
+.charts-card h3:focus { outline: none; }
+.charts-subtitle { color: var(--subtle); font-size: .84rem; }
+.charts-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 1rem; }
+
+.charts-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; margin: .65rem 0 0; padding: 0; font-size: .82rem; }
+.charts-legend li { display: flex; align-items: center; gap: .4rem; }
+.charts-key { width: .75rem; height: .75rem; border-radius: .2rem; }
+
+.charts-overall-bar { margin-block-start: .65rem; }
+.charts-overall-parts { display: flex; gap: 2px; height: 28px; }
+.charts-overall-parts > span { display: flex; align-items: center; min-width: 3px; flex-basis: 0; border-radius: 4px; padding-inline: 0; }
+.charts-overall-parts > span > span { padding-inline-start: .5rem; font-size: .8rem; font-weight: 650; white-space: nowrap; }
+.charts-overall-parts .good, .charts-overall-parts .bad { color: white; }
+.charts-overall-parts .fair, .charts-overall-parts .poor { color: var(--ink); }
+
+/* Both lists use the same row height, so each place lines up across the two charts. */
+.charts-rows { list-style: none; margin: .6rem -.4rem 0; padding: 0; }
+.charts-rows li {
+    display: grid;
+    grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+    align-items: center;
+    gap: .15rem .75rem;
+    min-height: 2.9rem;
+    padding: .2rem .4rem;
+    border-radius: .4rem;
+}
+.charts-rows li[data-active] { background: var(--wash); }
+.charts-name { min-width: 0; font-size: .88rem; line-height: 1.3; }
+.charts-name > * { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.charts-name .stats-location { font-size: .78rem; }
+.charts-track { --label: 3.2rem; display: flex; align-items: center; gap: .4rem; }
+.charts-bar { width: calc((100% - var(--label)) * var(--size)); min-width: 2px; height: .9rem; border-radius: 0 4px 4px 0; background: var(--rank); }
+.charts-value { font-size: .85rem; font-weight: 650; white-space: nowrap; }
+.charts-parts { display: flex; gap: 2px; height: .9rem; }
+.charts-parts > span { min-width: 2px; flex-basis: 0; }
+.charts-parts > span:last-child { border-radius: 0 4px 4px 0; }
+.charts-axis { display: flex; justify-content: space-between; margin-inline-start: 11.75rem; border-block-start: 1px solid var(--edge); padding-block-start: .15rem; color: var(--subtle); font-size: .75rem; font-variant-numeric: tabular-nums; }
+
+.charts-table summary { cursor: pointer; color: var(--accent); font-size: .9rem; font-weight: 650; }
+
+.charts-tooltip { position: fixed; z-index: 10; max-width: min(20rem, calc(100vw - 1rem)); padding: .6rem .8rem; border-radius: .6rem; background: white; box-shadow: var(--lift); font-size: .82rem; pointer-events: none; }
+.charts-tooltip dl { display: grid; grid-template-columns: auto auto; gap: .1rem .9rem; margin: .3rem 0 0; }
+.charts-tooltip dt { display: flex; align-items: center; gap: .4rem; color: var(--subtle); }
+.charts-tooltip dd { margin: 0; font-weight: 650; text-align: end; font-variant-numeric: tabular-nums; }
+.charts-line { width: .9rem; height: .2rem; border-radius: 1rem; }
+
+@media (max-width: 34rem) {
+    .charts-controls label { flex: 1 1 9rem; }
+    .charts-tiles { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+    .charts-rows li { grid-template-columns: minmax(0, 1fr); padding-block: .35rem; }
+    .charts-axis { margin-inline-start: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .charts-body { transition: none; }
+}
