@@ -126,18 +126,19 @@ takes the same `level` and area filters as the statistics above, plus:
 
 | Parameter | Values | Default |
 | --- | --- | --- |
-| `rank_by` | `poor_share` (poor and bad segments), `average_penalty_points`, `potholes_per_km` | `poor_share` |
+| `rank_by` | `poor_share` (poor and bad segments), `average_penalty_points`, `potholes_per_km`, `speed_bumps_per_km` | `poor_share` |
 | `min_segments` | Leaves out places with fewer measured segments (1 or more) | 1 |
 | `days` | Only measurements received in the last 1 to 3650 days | all |
-| `limit` | 1 to 100 places, worst first | 20 |
+| `limit` | 1 to 100 places, highest `rank_by` first | 20 |
 
 Each item has a `summary` with its segment count, kilometres, mean penalty,
-potholes and `quality`, the number of measured segments rated good, fair, poor
-and bad with the same limits as the map. `total` counts the places that qualify
-and `small_samples` the ones `min_segments` left out. `overall` sums up every
-measurement in the filtered area and period, including segments without a
-street or city, and is absent when there are none. Measurements without a
-known arrival date only appear when `days` is not set.
+potholes and speed bumps with their rates per kilometre, and `quality`, the
+number of measured segments rated good, fair, poor and bad with the same limits
+as the map. Speed bumps do not add to the penalty. `total` counts the places
+that qualify and `small_samples` the ones `min_segments` left out. `overall`
+sums up every measurement in the filtered area and period, including segments
+without a street or city, and is absent when there are none. Measurements
+without a known arrival date only appear when `days` is not set.
 
 ### Car routes
 

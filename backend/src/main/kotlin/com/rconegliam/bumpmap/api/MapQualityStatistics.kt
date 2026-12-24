@@ -35,17 +35,20 @@ internal data class MapQualitySummary(
     @SerialName("average_penalty_points") val averagePenaltyPoints: Double,
     val potholes: Long,
     @SerialName("potholes_per_km") val potholesPerKm: Double? = null,
+    @SerialName("speed_bumps") val speedBumps: Long,
+    @SerialName("speed_bumps_per_km") val speedBumpsPerKm: Double? = null,
     val quality: MapQualityCounts,
 )
 
 @Serializable
 internal data class MapQualityCounts(val good: Long, val fair: Long, val poor: Long, val bad: Long)
 
-/** Worst places first by one of these measures. The names are also column names in the query. */
+/** Highest places first by one of these measures. The names are also column names in the query. */
 internal enum class MapQualityRank(val parameter: String) {
     POOR_SHARE("poor_share"),
     PENALTY("average_penalty_points"),
     POTHOLES("potholes_per_km"),
+    BUMPS("speed_bumps_per_km"),
 }
 
 internal data class MapQualityQuery(
@@ -116,6 +119,8 @@ private fun ResultSet.qualitySummary() = MapQualitySummary(
     averagePenaltyPoints = getDouble("average_penalty_points"),
     potholes = getLong("potholes"),
     potholesPerKm = getDouble("potholes_per_km").takeUnless { wasNull() },
+    speedBumps = getLong("speed_bumps"),
+    speedBumpsPerKm = getDouble("speed_bumps_per_km").takeUnless { wasNull() },
     quality = MapQualityCounts(getLong("good"), getLong("fair"), getLong("poor"), getLong("bad")),
 )
 
@@ -138,6 +143,7 @@ private fun qualitySql(query: MapQualityQuery): String {
                    $streetGeometry AS street_geom,
                    ST_Length(observation.geometry::geography) / 1000 AS km,
                    (props.value->>'potholes')::integer AS potholes,
+                   (props.value->>'speed_bumps')::integer AS speed_bumps,
                    bumpmap_map_penalty(COALESCE(bumpmap_pavement_score((props.value->>'roughness')::double precision),
                                                 (props.value->>'score')::integer),
                                        (props.value->>'potholes')::integer) AS penalty
@@ -152,6 +158,7 @@ private fun qualitySql(query: MapQualityQuery): String {
             SELECT GROUPING(area_id) = 1 AS overall, area_id, street_name, ST_Extent(street_geom) AS extent,
                    COUNT(*) AS segment_count, SUM(km) AS observed_km, AVG(penalty) AS average_penalty_points,
                    SUM(potholes) AS potholes, SUM(potholes) / NULLIF(SUM(km), 0) AS potholes_per_km,
+                   SUM(speed_bumps) AS speed_bumps, SUM(speed_bumps) / NULLIF(SUM(km), 0) AS speed_bumps_per_km,
                    COUNT(*) FILTER (WHERE penalty < 8) AS good,
                    COUNT(*) FILTER (WHERE penalty >= 8 AND penalty < 20) AS fair,
                    COUNT(*) FILTER (WHERE penalty >= 20 AND penalty < 40) AS poor,

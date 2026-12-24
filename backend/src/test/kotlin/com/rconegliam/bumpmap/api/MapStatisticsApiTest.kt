@@ -294,12 +294,15 @@ class MapStatisticsApiTest {
             assertEquals(65.0 / 5, alpha.summary.averagePenaltyPoints)
             assertEquals(1L, alpha.summary.potholes)
             assertEquals(1 / (5 * MEASURED_KM), alpha.summary.potholesPerKm!!, 0.01)
+            assertEquals(2L, alpha.summary.speedBumps)
+            assertEquals(2 / (5 * MEASURED_KM), alpha.summary.speedBumpsPerKm!!, 0.01)
 
             // One segment is in the state but in no city, so only the overall summary counts it.
             val overall = checkNotNull(cities.overall)
             assertEquals(8L, overall.segmentCount)
             assertEquals(8L, overall.quality.run { good + fair + poor + bad })
             assertEquals(69.0 / 8, overall.averagePenaltyPoints)
+            assertEquals(2L, overall.speedBumps)
             assertEquals(client.statistics("level=city&state=XT-01").items.associate { it.id to it.averagePenaltyPoints },
                 cities.items.associate { it.id to it.summary.averagePenaltyPoints })
 
@@ -530,6 +533,7 @@ class MapStatisticsApiTest {
         fun MapQualitySummary.rounded() = copy(
             observedKm = Math.round(observedKm * 1e9) / 1e9,
             potholesPerKm = potholesPerKm?.let { Math.round(it * 1e6) / 1e6 },
+            speedBumpsPerKm = speedBumpsPerKm?.let { Math.round(it * 1e6) / 1e6 },
         )
         return Json.decodeFromString<MapQualityPage>(body).run {
             copy(items = items.map { it.copy(summary = it.summary.rounded()) }, overall = overall?.rounded())

@@ -1,4 +1,5 @@
-.charts-panel { --rank: #3f51a3; }
+/* Distinct from the quality and obstacle colours, also for colour-blind readers. */
+.charts-panel { --rank: #9c3587; }
 .charts-controls { align-items: end; gap: .6rem .9rem; }
 .charts-clear {
     border: 0;
@@ -14,15 +15,18 @@
 
 .charts-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 0; }
 .charts-tiles > div, .charts-card { border: 1px solid var(--edge); border-radius: .65rem; }
-.charts-tiles > div { padding: .65rem .85rem; }
+/* Label, value and detail share rows across tiles, so the values line up when a label wraps. */
+.charts-tiles > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; padding: .65rem .85rem; }
 .charts-tiles dt { color: var(--subtle); font-size: .82rem; }
 .charts-tiles dd { margin: 0; font-size: 1.55rem; font-weight: 700; line-height: 1.25; }
+.charts-tiles .charts-detail { color: var(--subtle); font-size: .82rem; font-weight: 400; }
 
 .charts-card { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: .85rem 1rem; }
 .charts-card h3 { font-size: 1rem; }
 .charts-card h3:focus { outline: none; }
 .charts-subtitle { color: var(--subtle); font-size: .84rem; }
 .charts-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 1rem; }
+.charts-wide { grid-column: 1 / -1; }
 
 .charts-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; margin: .65rem 0 0; padding: 0; font-size: .82rem; }
 .charts-legend li { display: flex; align-items: center; gap: .4rem; }
@@ -35,7 +39,7 @@
 .charts-overall-parts .good, .charts-overall-parts .bad { color: white; }
 .charts-overall-parts .fair, .charts-overall-parts .poor { color: var(--ink); }
 
-/* Both lists use the same row height, so each place lines up across the two charts. */
+/* The first two lists use the same row height, so each place lines up across them. */
 .charts-rows { list-style: none; margin: .6rem -.4rem 0; padding: 0; }
 .charts-rows li {
     display: grid;
@@ -52,6 +56,12 @@
 .charts-name .stats-location { font-size: .78rem; }
 .charts-track { --label: 3.2rem; display: flex; align-items: center; gap: .4rem; }
 .charts-bar { width: calc((100% - var(--label)) * var(--size)); min-width: 2px; height: .9rem; border-radius: 0 4px 4px 0; background: var(--rank); }
+[data-rank="potholes_per_km"] .charts-bar, .charts-bar.pothole { background: var(--pothole); }
+[data-rank="speed_bumps_per_km"] .charts-bar, .charts-bar.speed_bump { background: var(--speed_bump); }
+.charts-tracks { display: grid; gap: 2px; }
+.charts-tracks .charts-track { line-height: 1.15; }
+.charts-tracks .charts-bar { height: .7rem; }
+.charts-tracks .charts-value { font-size: .8rem; }
 .charts-value { font-size: .85rem; font-weight: 650; white-space: nowrap; }
 .charts-parts { display: flex; gap: 2px; height: .9rem; }
 .charts-parts > span { min-width: 2px; flex-basis: 0; }

@@ -1,7 +1,7 @@
 import { messages } from "./messages.js?v=3";
 import { createRoutePlanner } from "./routes.js?v=2";
 import { createStatistics } from "./statistics.js?v=2";
-import { createCharts } from "./charts.js?v=1";
+import { createCharts } from "./charts.js?v=2";
 import { addObservationLayers, isEvent, isSegment, source, styleUrl } from "./observation-layers.js";
 import { focusMap, targetFromSearch } from "./map-target.js";
 
